@@ -136,7 +136,7 @@ private helper routines do not each need approval.
 The merged CPU implementation builds a driver-free library, exercises
 repeated burns through its public procedures, preserves reusable setup, and
 compares results with the direct numerical path. Its build and calls are
-documented in [Fortran library API](../library-api.md). The optional timestep result
+documented in [Fortran library API](../../doc/library-api.md). The optional timestep result
 used by Flash-X is merged in #162. CPU cases from both applications have run
 through the API and passed independent review, within the limits below.
 Continue standalone tests and focused independently reviewed PRs; an external
@@ -184,7 +184,7 @@ merged. The latter's [native suite](https://github.com/jaharris87/XNet/pull/195#
 completed all 28 commands with `OMP_STACKSIZE=16M`. The maintainer
 [selected that tested workaround for Perlmutter CPU OpenMP runs](https://github.com/jaharris87/XNet/issues/192#issuecomment-6805620878)
 without requiring full crash root-cause proof before v9.0. The
-[run guidance](build-and-test.md#perlmutter-nvidia-cpu-openmp-stack-workaround)
+[run guidance](../../doc/development/build-and-test.md#perlmutter-nvidia-cpu-openmp-stack-workaround)
 records its tested NVIDIA/LibSci configuration and separate process-stack
 limit; `16M` is not a measured minimum or project-wide default.
 Source-specific current-candidate checks are recorded in

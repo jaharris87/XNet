@@ -27,11 +27,11 @@ inputs that exercise it. Read additional guidance when the task calls for it:
 
 | Read this | When |
 | --- | --- |
-| `docs/development/build-and-test.md` | Changing build logic, configurations, tests, numerical results, or performance |
+| `doc/development/build-and-test.md` | Changing build logic, configurations, tests, numerical results, or performance |
 | `docs/development/maintainer-workflow.md` | Creating issues, branches, PRs, reviews, or coordinated work |
 | `docs/development/review-playbook.md` | Selecting, briefing, recording, or responding to independent review |
-| `docs/development/scientific-validation.md` | Changing physics, rates, solvers, convergence, tolerances, or numerical behavior |
-| `docs/development/architecture-overview.md` | Work spans modules or requires architectural reasoning |
+| `doc/development/scientific-validation.md` | Changing physics, rates, solvers, convergence, tolerances, or numerical behavior |
+| `doc/development/architecture-overview.md` | Work spans modules or requires architectural reasoning |
 | `doc/XNet_Formatting_Guidelines.md` | Editing production Fortran |
 
 ## Sources of truth
@@ -59,10 +59,10 @@ inputs that exercise it. Read additional guidance when the task calls for it:
 - `tools/` contains vendored numerical code and supporting network-building,
   analysis, thermodynamic, and data utilities. Verify each tool before relying
   on it.
-- `doc/` contains current formatting guidance and scientific or solver
-  references.
-- `docs/development/` contains task-specific developer and maintainer
-  guidance.
+- `doc/` contains user guides, technical developer notes, formatting
+  guidance, and scientific or solver references.
+- `docs/development/` contains fork-only maintainer, review, and agent
+  workflow guidance.
 
 ## Build and test essentials
 
@@ -84,7 +84,7 @@ The legacy test commands provide useful run recipes and comparisons with
 unreliable pass/fail behavior. Treat the wrapper's exit status as wrapper
 status. Confirm XNet invocation and completion from direct program status and
 produced diagnostics, then inspect diff files before reporting numerical
-agreement. See `docs/development/build-and-test.md` for tracked defaults,
+agreement. See `doc/development/build-and-test.md` for tracked defaults,
 utility targets, runtime inputs, test side effects, and evidence requirements.
 
 ## Shared HPC facility work

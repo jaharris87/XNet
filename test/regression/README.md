@@ -152,10 +152,19 @@ retain the existing formatting-aware structural allowance. Neither is the BDF
 `iconvc == 3` weighted RMS convergence norm or a check of `rtol`, `atol`, or
 `ymin`.
 
+After the screening blend-derivative correction, the four self-heating/batch
+references record replacement values in `field_updates`. GNU 16/macOS and
+GNU 13/Linux results straddle one printed digit for `heat_alpha` He4 in zone 2
+and `batch_alpha` Zn60 in zones 2, 6, 10 and 14. Those entries allow `1e-9`
+and `1e-11`, respectively, with matching zone-specific L1, L-infinity and
+printed-sum limits. Other selected-species bounds and the independent
+normalization-to-one limits are unchanged. These are characterization
+comparisons at diagnostic precision, not trajectory-accuracy requirements.
+
 Each reference records characterized final step counts for diagnosis:
 `tnsn_alpha` records 2841 for every zone, `heat_alpha` records 654, 600, 553,
-534, 532, and 540, `tnsn_torch47` records 2928, and `bdf_sn160` records 266,
-274, 257, 231, 223, and 223. Step count is
+534, 532, and 540, `tnsn_torch47` records 2928, and `bdf_sn160` records 282,
+270, 257, 257, 234, and 230. Step count is
 diagnostic-only for every case and has
 no cross-run pass/fail tolerance. Accepted-step count can vary when compiler,
 library, architecture, optimization, or floating-point rounding changes which

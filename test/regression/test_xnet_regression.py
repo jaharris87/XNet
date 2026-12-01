@@ -1,5 +1,6 @@
 """Focused tests for the XNet regression runner and comparator."""
 
+from collections.abc import Callable
 from dataclasses import replace
 import base64
 import json
@@ -635,7 +636,7 @@ def test_composition_selection_requires_selected_species_tolerance(
     case = heat_alpha_case(REPOSITORY_ROOT)
     document = json.loads(case.reference.read_text(encoding="utf-8"))
     document["mass_fraction_tolerances"] = {
-        "si28": document["mass_fraction_tolerances"]["all_selected"]
+        "si28": document["mass_fraction_tolerances"]["si28"]
     }
     reference_path = tmp_path / "missing-selection-tolerance.json"
     reference_path.write_text(json.dumps(document), encoding="utf-8")
@@ -737,6 +738,12 @@ def test_combined_scalar_policy_honors_boundary_and_zero_reference() -> None:
 
 def test_nonexact_scalar_boundary_covers_only_binary_subtraction_roundoff() -> None:
     reference = load_reference(bdf_sn160_case(REPOSITORY_ROOT).reference)
+    # Keep this subtraction boundary independent of later burn characterizations.
+    fields = {zone: dict(policies) for zone, policies in reference.fields.items()}
+    fields[3]["electron_fraction"] = replace(
+        fields[3]["electron_fraction"], value=0.49928089
+    )
+    reference = replace(reference, fields=fields)
     state = _state_from_reference(reference, 3)
     zone_reference = replace(reference, expected_zones=(3,))
     policy = reference.fields[3]["electron_fraction"]
@@ -876,6 +883,13 @@ def test_num_obs_001_old_bounds_fail_and_revised_composition_bounds_pass() -> No
         assert diagnostic in old_torch_diagnostics
 
     bdf_reference = load_reference(bdf_sn160_case(REPOSITORY_ROOT).reference)
+    # These historical observations exercised the earlier printed-sum baselines.
+    printed_policies = dict(bdf_reference.mass_fraction_printed_sum_tolerances)  # type: ignore[arg-type]
+    for zone, value in ((1, 1.0000002794729044), (3, 1.0000301014263357)):
+        printed_policies[zone] = replace(printed_policies[zone], value=value)
+    bdf_reference = replace(
+        bdf_reference, mass_fraction_printed_sum_tolerances=printed_policies
+    )
     old_bdf_reference = replace(
         bdf_reference,
         mass_fraction_printed_sum_tolerances={
@@ -2159,27 +2173,39 @@ def test_batch_alpha_runtime_configuration_preserves_batched_input() -> None:
     assert re.search(r"(?m)^\s*nzbatchmx\s*=\s*4\s*,?\s*$", configuration)
 
 
-def test_batch_alpha_hosted_last_digit_allowance_is_bounded() -> None:
-    reference = load_reference(batch_alpha_case(REPOSITORY_ROOT).reference)
+@pytest.mark.parametrize(
+    ("factory", "species", "printed_unit"),
+    ((heat_alpha_case, "he4", 1.0e-9), (batch_alpha_case, "zn60", 1.0e-11)),
+)
+def test_hosted_last_digit_allowance_is_bounded(
+    factory: Callable[[Path], RegressionCase], species: str, printed_unit: float
+) -> None:
+    reference = load_reference(factory(REPOSITORY_ROOT).reference)
     state = _state_from_reference(reference, 2)
     hosted_mass_fractions = dict(state.mass_fractions)
-    hosted_mass_fractions["ne20"] = 7.7185062e-6
+    # Compare values at the precision emitted by the diagnostic, as the parser does.
+    hosted_mass_fractions[species] = float(
+        f"{state.mass_fractions[species] - printed_unit:.7e}"
+    )
     hosted_state = replace(state, mass_fractions=hosted_mass_fractions)
-    assert abs(hosted_mass_fractions["ne20"] - state.mass_fractions["ne20"]) == pytest.approx(
-        1.0e-13, abs=1.0e-20
+    assert abs(hosted_mass_fractions[species] - state.mass_fractions[species]) == pytest.approx(
+        printed_unit, abs=1.0e-18
     )
     compare_final_states(
         (hosted_state,), replace(reference, expected_zones=(2,))
     )
 
     excessive_mass_fractions = dict(hosted_mass_fractions)
-    excessive_mass_fractions["ne20"] = 7.7185061e-6
+    excessive_mass_fractions[species] = float(
+        f"{state.mass_fractions[species] - 2 * printed_unit:.7e}"
+    )
     with pytest.raises(ComparisonFailure) as failure:
         compare_final_states(
             (replace(hosted_state, mass_fractions=excessive_mass_fractions),),
             replace(reference, expected_zones=(2,)),
         )
     diagnostics = str(failure.value)
+    assert f"{species} mass fraction" in diagnostics
     assert "L1" in diagnostics
     assert "L-infinity" in diagnostics
     assert "printed mass-fraction sum" in diagnostics

@@ -441,16 +441,19 @@ Contains
     Real(dp), Intent(out) :: h, dhdt9
 
     ! Local variables
-    Real(dp) :: theta
+    Real(dp) :: theta, dlambdadt9, dthetadt9
 
-    ! lambda is the weak-screening exponent, so dhwdt9 also differentiates each blend weight.
+    ! lambda is the weak-screening exponent; differentiate each weight by the chain rule.
     If ( lambda <= lam_1 ) Then
       h = hw
       dhdt9 = dhwdt9
     ElseIf ( lambda <= lam_2 ) Then
       theta = (lambda - lam_2) * rdlam12
       h = theta*hw + (1.0 - theta)*hi
-      dhdt9 = theta*dhwdt9 + (1.0 - theta)*dhidt9 + dhwdt9*rdlam12*(hw-hi)
+
+      dlambdadt9 = dhwdt9
+      dthetadt9 = rdlam12*dlambdadt9
+      dhdt9 = theta*dhwdt9 + (1.0 - theta)*dhidt9 + dthetadt9*(hw-hi)
     ElseIf ( lambda <= lam_3 ) Then
       h = hi
       dhdt9 = dhidt9
@@ -461,7 +464,10 @@ Contains
       If ( lambda <= lam_4 ) Then
         theta = (lambda - lam_4) * rdlam34
         h = theta*hi + (1.0 - theta)*hs
-        dhdt9 = theta*dhidt9 + (1.0 - theta)*dhsdt9 + dhwdt9*rdlam34*(hi-hs)
+
+        dlambdadt9 = dhwdt9
+        dthetadt9 = rdlam34*dlambdadt9
+        dhdt9 = theta*dhidt9 + (1.0 - theta)*dhsdt9 + dthetadt9*(hi-hs)
       Else
         h = hs
         dhdt9 = dhsdt9
@@ -473,7 +479,10 @@ Contains
       Else
         theta = (lambda - lam_5) * rdlam56
         h = theta*hs + (1.0 - theta)*hi
-        dhdt9 = theta*dhsdt9 + (1.0 - theta)*dhidt9 + dhwdt9*rdlam56*(hs-hi)
+
+        dlambdadt9 = dhwdt9
+        dthetadt9 = rdlam56*dlambdadt9
+        dhdt9 = theta*dhsdt9 + (1.0 - theta)*dhidt9 + dthetadt9*(hs-hi)
       EndIf
     EndIf
 

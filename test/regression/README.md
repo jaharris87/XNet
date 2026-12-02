@@ -166,7 +166,8 @@ The hosted build uses the default `-march=native`, so its output also depends
 on the runner CPU model. Three zone 2 limits in two cases cover the
 differences observed on AMD EPYC 9V45, AMD EPYC 9V74 and Intel Xeon 6975P-C
 runners. The `heat_alpha` L1 and printed-sum limits allow `1.5e-9` (one He4
-unit plus trace Ne20 variation; He4 and L-infinity stay at `1e-9`). The
+unit plus last-digit variation in a species not selected in zone 2; He4 and
+L-infinity stay at `1e-9`). The
 `bdf_sn160` printed sum allows `5.4e-7`, derived from the Intel deviation of
 `3.556e-7` by the rule below. Each reference records the runs in
 `field_updates`.

@@ -2216,10 +2216,11 @@ def test_heat_alpha_hosted_cpu_trace_variation_is_bounded() -> None:
         load_reference(heat_alpha_case(REPOSITORY_ROOT).reference), expected_zones=(2,)
     )
     state = _state_from_reference(reference, 2)
-    # AMD EPYC 9V74 run 46569758961: He4 one printed unit high, trace Ne20 about 1e-12.
+    # AMD EPYC 9V74 run 46569758961: He4 one printed unit high plus 1e-12 in an
+    # unselected species; mg24 stands in (its printed unit is 1e-12).
     hosted_mass_fractions = dict(state.mass_fractions)
     hosted_mass_fractions["he4"] = float(f"{state.mass_fractions['he4'] + 1.0e-9:.7e}")
-    hosted_mass_fractions["ne20"] = state.mass_fractions["ne20"] + 1.0e-12
+    hosted_mass_fractions["mg24"] = state.mass_fractions["mg24"] + 1.0e-12
     hosted_state = replace(state, mass_fractions=hosted_mass_fractions)
     printed_difference = math.fsum(hosted_mass_fractions.values()) - math.fsum(
         state.mass_fractions.values()
@@ -2229,7 +2230,7 @@ def test_heat_alpha_hosted_cpu_trace_variation_is_bounded() -> None:
 
     # Unselected-species drift beyond the L1 and printed-sum limits still fails.
     drifted_mass_fractions = dict(hosted_mass_fractions)
-    drifted_mass_fractions["ne20"] = state.mass_fractions["ne20"] + 6.0e-10
+    drifted_mass_fractions["mg24"] = state.mass_fractions["mg24"] + 6.0e-10
     with pytest.raises(ComparisonFailure) as failure:
         compare_final_states(
             (replace(state, mass_fractions=drifted_mass_fractions),), reference

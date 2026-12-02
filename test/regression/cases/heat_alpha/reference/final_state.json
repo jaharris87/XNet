@@ -373,7 +373,7 @@
       "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255#issuecomment-7299785224",
       "hosted_cpu_update": {
         "generated_on": "2026-12-02",
-        "reason": "The hosted build uses -march=native, so output depends on the runner CPU model. On an AMD EPYC 9V74 runner (run 46569758961) He4 moved by the one allowed unit and the remaining 1e-12 came from ne20, the only species without a strict selected-species comparison, giving L1 and printed-sum differences of 1.001e-9. The L1 and printed-sum limits, previously 1e-9, are 1.5e-9 so that one He4 unit plus trace-species variation passes while two He4 units still fail every composition check. The He4 and L-infinity limits are unchanged.",
+        "reason": "The hosted build uses -march=native, so output depends on the runner CPU model. On an AMD EPYC 9V74 runner (run 46569758961) He4 moved by the one allowed unit and the remaining 1e-12 came from a species not selected in zone 2 (c12, o16, ne20 or mg24; the log reports only totals, and one printed unit of mg24 is 1e-12), giving L1 and printed-sum differences of 1.001e-9. The L1 and printed-sum limits, previously 1e-9, are 1.5e-9 so that one He4 unit plus trace-species variation passes while two He4 units still fail every composition check. The He4 and L-infinity limits are unchanged.",
         "source_runs": [
           46563370979,
           46569456269,

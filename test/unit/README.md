@@ -295,9 +295,9 @@ repeatability, valid public indices, and finite chemical-potential guesses from
 all six heuristics. Before each direct guess, the composition is cleared; the
 missing-He4/Si28 heuristics must put positive mass at the closest available Z/A
 for the query, rather than pass solely because a fixed seed is finite.
-Of the routines these index checks use, only `nse_guess` is exposed in the test
-copy of the module (the screening check above also uses `nse_screen`, `hnse` and
-`use_CP98`); the production interface is unchanged. These checks establish software behavior
+The test copy of the module additionally makes `nse_guess` public (and, for the
+screening check above, `nse_screen`, `hnse` and `use_CP98`); the production
+interface is unchanged. These checks establish software behavior
 for restricted networks, not independent scientific accuracy of their NSE states.
 The existing independent NSE validation supplies the ordinary-network comparison.
 

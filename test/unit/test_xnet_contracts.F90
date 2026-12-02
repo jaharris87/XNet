@@ -511,7 +511,10 @@ Contains
 
         ! Accumulate independent factors over successive proton captures (Z2 = 1, ..., izmax-1).
         expected = 0.0_dp
-        If ( abs(hnse(1)) > 0.0_dp ) passed = .false.
+        If ( abs(hnse(1)) > 0.0_dp .and. passed ) Then
+          passed = .false.
+          Write(message,'(a,es12.5,a,es23.15)') 'lambda12=', probes(iprobe), ' hnse(1)=', hnse(1)
+        EndIf
         Do j = 2, izmax
           k = j - 1
           z2 = real(k,dp)
@@ -539,8 +542,12 @@ Contains
         EndIf
       EndDo
     EndDo
-    If ( probe_failures > 0 ) Write(message,'(i0,a,i0,a,a)') probe_failures, ' of ', &
-      & size(probes)*size(hi_scales), ' probes differ; first: ', trim(probe_message)
+    ! Report probe failures first; otherwise keep the first accumulated-sum failure.
+    If ( probe_failures > 0 ) Then
+      passed = .false.
+      Write(message,'(i0,a,i0,a,a)') probe_failures, ' of ', &
+        & size(probes)*size(hi_scales), ' probes differ; first: ', trim(probe_message)
+    EndIf
 
     ! Unscreened control.
     iscrn = 0

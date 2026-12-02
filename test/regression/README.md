@@ -161,6 +161,13 @@ printed-sum limits. Other selected-species bounds and the independent
 normalization-to-one limits are unchanged. These are characterization
 comparisons at diagnostic precision, not trajectory-accuracy requirements.
 
+The hosted build uses the default `-march=native`, so its output also depends
+on the runner CPU model. Two zone 2 limits cover the differences observed on
+AMD EPYC 9V45, AMD EPYC 9V74 and Intel Xeon 6975P-C runners: `heat_alpha` L1
+and printed sum allow `1.5e-9` (one He4 unit plus trace Ne20 variation; He4
+and L-infinity stay at `1e-9`), and the `bdf_sn160` printed sum allows
+`5e-7`. Each reference records the runs in `field_updates`.
+
 Each reference records characterized final step counts for diagnosis:
 `tnsn_alpha` records 2841 for every zone, `heat_alpha` records 654, 600, 553,
 534, 532, and 540, `tnsn_torch47` records 2928, and `bdf_sn160` records 282,

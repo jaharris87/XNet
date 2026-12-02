@@ -2211,6 +2211,61 @@ def test_hosted_last_digit_allowance_is_bounded(
     assert "printed mass-fraction sum" in diagnostics
 
 
+def test_heat_alpha_hosted_cpu_trace_variation_is_bounded() -> None:
+    reference = replace(
+        load_reference(heat_alpha_case(REPOSITORY_ROOT).reference), expected_zones=(2,)
+    )
+    state = _state_from_reference(reference, 2)
+    # AMD EPYC 9V74 run 46569758961: He4 one printed unit high, trace Ne20 about 1e-12.
+    hosted_mass_fractions = dict(state.mass_fractions)
+    hosted_mass_fractions["he4"] = float(f"{state.mass_fractions['he4'] + 1.0e-9:.7e}")
+    hosted_mass_fractions["ne20"] = state.mass_fractions["ne20"] + 1.0e-12
+    hosted_state = replace(state, mass_fractions=hosted_mass_fractions)
+    printed_difference = math.fsum(hosted_mass_fractions.values()) - math.fsum(
+        state.mass_fractions.values()
+    )
+    assert printed_difference == pytest.approx(1.001e-9, abs=1.0e-15)
+    compare_final_states((hosted_state,), reference)
+
+    # Unselected-species drift beyond the L1 and printed-sum limits still fails.
+    drifted_mass_fractions = dict(hosted_mass_fractions)
+    drifted_mass_fractions["ne20"] = state.mass_fractions["ne20"] + 6.0e-10
+    with pytest.raises(ComparisonFailure) as failure:
+        compare_final_states(
+            (replace(state, mass_fractions=drifted_mass_fractions),), reference
+        )
+    diagnostics = str(failure.value)
+    assert "L1" in diagnostics
+    assert "printed mass-fraction sum" in diagnostics
+    assert "L-infinity" not in diagnostics
+
+
+def test_bdf_sn160_hosted_cpu_printed_sum_is_bounded() -> None:
+    reference = replace(
+        load_reference(bdf_sn160_case(REPOSITORY_ROOT).reference), expected_zones=(2,)
+    )
+    state = _state_from_reference(reference, 2)
+    printed_policy = reference.mass_fraction_printed_sum_tolerances[2]  # type: ignore[index]
+
+    def with_printed_sum(target: float) -> FinalState:
+        mass_fractions = dict(state.mass_fractions)
+        mass_fractions["fe56"] += target - math.fsum(mass_fractions.values())
+        return replace(state, mass_fractions=mass_fractions)
+
+    # Intel Xeon 6975P-C runs 46561207405 and 46569456269.
+    hosted_sum = 1.000000091268
+    assert 3.0e-7 < abs(hosted_sum - printed_policy.value) <= printed_policy.atol
+    compare_final_states((with_printed_sum(hosted_sum),), reference)
+
+    with pytest.raises(ComparisonFailure) as failure:
+        compare_final_states(
+            (with_printed_sum(printed_policy.value - 5.2e-7),), reference
+        )
+    diagnostics = str(failure.value)
+    assert "printed mass-fraction sum" in diagnostics
+    assert "L1" not in diagnostics
+
+
 @pytest.mark.parametrize(
     ("index", "replacement", "message"),
     (

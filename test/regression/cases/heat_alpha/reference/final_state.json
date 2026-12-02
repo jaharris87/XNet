@@ -180,7 +180,7 @@
     },
     "atol": {
       "1": 0,
-      "2": 1e-09,
+      "2": 1.5e-09,
       "3": 0,
       "4": 0,
       "5": 0,
@@ -192,7 +192,7 @@
   "composition_norm_limits": {
     "l1": {
       "1": 0,
-      "2": 1e-09,
+      "2": 1.5e-09,
       "3": 0,
       "4": 0,
       "5": 0,
@@ -363,13 +363,24 @@
           2
         ],
         "absolute_mass_fraction_allowance": 1e-09,
-        "l1_and_linf_allowance": 1e-09,
-        "printed_sum_allowance": 1e-09
+        "linf_allowance": 1e-09,
+        "l1_allowance": 1.5e-09,
+        "printed_sum_allowance": 1.5e-09
       },
       "reason": "One es14.7 displayed unit at the affected expected abundance. Measured GNU16/macOS and GNU13/Linux values straddle an ASCII rounding boundary. All other species/zone bounds, scalar fields, selections, runtime controls and absolute normalization limits remain unchanged. Zero allowances remain strict comparisons under the existing comparator.",
       "source_run": 46563370979,
       "candidate": "76f704d2d54eb9d116a3880246b836df2d4cfe98",
-      "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255#issuecomment-7299785224"
+      "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255#issuecomment-7299785224",
+      "hosted_cpu_update": {
+        "generated_on": "2026-12-02",
+        "reason": "The hosted build uses -march=native, so output depends on the runner CPU model. On an AMD EPYC 9V74 runner (run 46569758961) He4 moved by the one allowed unit and the unselected trace species ne20 moved by about 1e-12, giving L1 and printed-sum differences of 1.001e-9. The L1 and printed-sum limits are 1.5e-9 so that one He4 unit plus trace-species variation passes while two He4 units still fail every composition check. The He4 and L-infinity limits are unchanged.",
+        "source_runs": [
+          46563370979,
+          46569456269,
+          46569758961
+        ],
+        "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255"
+      }
     }
   }
 }

@@ -572,7 +572,7 @@
     },
     "atol": {
       "1": 7.3e-07,
-      "2": 3e-07,
+      "2": 5e-07,
       "3": 7.1e-07,
       "4": 3e-07,
       "5": 3e-07,
@@ -1921,6 +1921,23 @@
       "status": "Maintainer approved proceeding with PR #255",
       "reason": "Recharacterize the listed final values and existing work counters for #251 / PR #255. Top-level producer metadata describes the original characterization; this record describes the producer of the listed replacement values. Species selections, runtime controls and input hashes are unchanged. Any printed-precision comparison allowance is recorded separately.",
       "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255#issuecomment-7299785224"
+    },
+    "hosted_cpu_printed_sum": {
+      "generated_on": "2026-12-02",
+      "scope": {
+        "zones": [
+          2
+        ],
+        "printed_sum_allowance": 5e-07
+      },
+      "reason": "The hosted build uses -march=native, so the BDF trajectory depends on the runner CPU model. An Intel Xeon 6975P-C runner produced a zone 2 printed sum of 1.000000091268 in runs 46561207405 and 46569456269, 3.556e-7 from this reference; AMD EPYC 9V45 and 9V74 runners passed the previous 3e-7 limit. The zone 2 printed-sum limit is 5e-7. Other zones, species bounds, composition norms and normalization limits are unchanged.",
+      "source_runs": [
+        46561207405,
+        46563370979,
+        46569456269,
+        46569758961
+      ],
+      "maintainer_approval": "https://github.com/jaharris87/XNet/pull/255"
     }
   }
 }

@@ -376,9 +376,12 @@ make BUILD_NAME=library-ma48 MPI_MODE=OFF OPENMP_MODE=OFF GPU_MODE=OFF \
 supported. The archive contains XNet's PARDISO calls but no oneMKL objects, so
 the application links oneMKL. If oneMKL is available when XNet is built, the
 default `LAPACK_VER=MKL` puts its link line in `XNET_LIBS`. Otherwise name the
-LAPACK the application links, for example `LAPACK_VER=LIBSCI` on a Cray
+LAPACK the application links on the `make` command line (a value from the
+environment is replaced by `MKL`), for example `LAPACK_VER=LIBSCI` on a Cray
 system, and add oneMKL to the application's link line after `XNET_ARCHIVE`
-and `XNET_LIBS`:
+and `XNET_LIBS`. XNet passes default-kind integers to `pardiso`, so link
+oneMKL's LP64 interface (`libmkl_gf_lp64` with GNU Fortran); the recorded
+oneMKL checks used its sequential threading layer:
 
 ```sh
 make BUILD_NAME=library-pardiso MPI_MODE=OFF OPENMP_MODE=OFF GPU_MODE=OFF \
@@ -392,9 +395,9 @@ Results agree with the dense solver to the accuracy of the linear solves, not
 bit for bit; see the [sparse-solver qualification](../test/qualification/sparse_backends/README.md)
 for the comparison used. With `OPENMP_MODE=ON`, each thread keeps its own
 solver state, so initialize and finalize with the same fixed team, as above.
-oneMKL PARDISO with more than one OpenMP thread has open issues
+oneMKL PARDISO with more than one XNet OpenMP thread is not qualified
 ([#193](https://github.com/jaharris87/XNet/issues/193)); use one thread or
-`OPENMP_MODE=OFF` with `PARDISO_MKL` until they are resolved.
+`OPENMP_MODE=OFF` with `PARDISO_MKL`.
 
 ## Mapped GPU batch
 

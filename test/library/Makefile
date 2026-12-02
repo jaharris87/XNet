@@ -31,7 +31,8 @@ stop-time-test: $(STOP_TIME_DIR)/stop_time_checks
 	  --net-setup '$(abspath $(dir $(XNET_ARCHIVE))/../bin/net_setup)' --work-dir '$(STOP_TIME_DIR)/runs'
 
 # The diagnostic and worker-storage probes inspect the dense solver's Jacobian
-# arrays, so sparse (MA48, PARDISO_MKL) libraries skip them.
+# arrays, so sparse (MA48, PARDISO_MKL) libraries skip them. make -C test/unit
+# sparse-lifecycle-openmp-test covers sparse worker cleanup with solver doubles.
 XNET_MATRIX_SOLVER := $(shell sed -n 's/^MATRIX_SOLVER=//p' '$(dir $(XNET_CONFIG))config.txt')
 
 ifeq ($(findstring -DXNET_GPU,$(XNET_CPPFLAGS)),)
@@ -39,13 +40,15 @@ test: stop-time-test
 ifeq ($(filter-out dense,$(XNET_MATRIX_SOLVER)),)
 test: diagnostic-test
 else
-test: dense-probe-note
+test: diagnostic-skip-note
 endif
 endif
 
-.PHONY: dense-probe-note
-dense-probe-note:
-	@echo 'SKIP dense Jacobian diagnostic and worker-storage probes for MATRIX_SOLVER=$(XNET_MATRIX_SOLVER)'
+.PHONY: diagnostic-skip-note storage-skip-note
+diagnostic-skip-note:
+	@echo 'SKIP dense Jacobian diagnostic probe for MATRIX_SOLVER=$(XNET_MATRIX_SOLVER)'
+storage-skip-note:
+	@echo 'SKIP dense worker-storage probe for MATRIX_SOLVER=$(XNET_MATRIX_SOLVER)'
 
 $(STOP_TIME_DIR):
 	mkdir -p '$@'
@@ -311,7 +314,7 @@ STORAGE_CONSUMER := $(BUILD_DIR)/worker_storage_consumer
 host-batch-openmp-test: $(STORAGE_CONSUMER)
 else
 STORAGE_CONSUMER :=
-host-batch-openmp-test: dense-probe-note
+host-batch-openmp-test: storage-skip-note
 endif
 host-batch-openmp-test: $(BUILD_DIR)/host_batch_openmp_consumer
 	python3 run_host_batch_openmp_tests.py --consumer $(BUILD_DIR)/host_batch_openmp_consumer \

@@ -130,9 +130,9 @@ include Makefile.internal
 ifneq ($(filter $(LAPACK_VER),$(VALID_LAPACK)),$(LAPACK_VER))
   $(error unsupported or unwired LAPACK_VER '$(LAPACK_VER)')
 endif
-# xnet and xnse link oneMKL themselves. A libxnet archive contains no PARDISO
-# or MKL objects, so it may use another LAPACK_VER; the application then links
-# oneMKL, which provides pardiso.
+# xnet and xnse link oneMKL themselves. A libxnet archive contains XNet's
+# PARDISO calls but no oneMKL objects, so it may use another LAPACK_VER given on
+# the command line; the application then links oneMKL, which provides pardiso.
 ifeq ($(MATRIX_SOLVER),PARDISO_MKL)
   ifneq ($(filter xnet xnse all $(BIN_DIR)/xnet $(BIN_DIR)/xnse,$(REQUESTED_GOALS)),)
     ifneq ($(LAPACK_VER),MKL)

@@ -2259,7 +2259,7 @@ def test_bdf_sn160_hosted_cpu_printed_sum_is_bounded() -> None:
 
     with pytest.raises(ComparisonFailure) as failure:
         compare_final_states(
-            (with_printed_sum(printed_policy.value - 5.2e-7),), reference
+            (with_printed_sum(printed_policy.value - 6.0e-7),), reference
         )
     diagnostics = str(failure.value)
     assert "printed mass-fraction sum" in diagnostics

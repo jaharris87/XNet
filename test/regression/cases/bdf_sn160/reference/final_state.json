@@ -572,7 +572,7 @@
     },
     "atol": {
       "1": 7.3e-07,
-      "2": 5e-07,
+      "2": 5.4e-07,
       "3": 7.1e-07,
       "4": 3e-07,
       "5": 3e-07,
@@ -1928,9 +1928,9 @@
         "zones": [
           2
         ],
-        "printed_sum_allowance": 5e-07
+        "printed_sum_allowance": 5.4e-07
       },
-      "reason": "The hosted build uses -march=native, so the BDF trajectory depends on the runner CPU model. An Intel Xeon 6975P-C runner produced a zone 2 printed sum of 1.000000091268 in runs 46561207405 and 46569456269, 3.556e-7 from this reference; AMD EPYC 9V45 and 9V74 runners passed the previous 3e-7 limit. The zone 2 printed-sum limit is 5e-7. Other zones, species bounds, composition norms and normalization limits are unchanged.",
+      "reason": "The hosted build uses -march=native, so the BDF trajectory depends on the runner CPU model. An Intel Xeon 6975P-C runner produced a zone 2 printed sum of 1.000000091268 in runs 46561207405 and 46569456269, 3.556e-7 from this reference. An AMD EPYC 9V74 runner passed the previous 3e-7 limit against this reference (run 46569758961). The only AMD EPYC 9V45 run (46563370979) compared against the earlier reference value 1.000000414592, which bounds that runner's difference from this reference by 3.32e-7. The zone 2 printed-sum limit, previously 3e-7, is 5.4e-7 by the README rule: 1.5 * 3.556e-7 plus half a printed unit, rounded up to two significant digits. Other zones, species bounds, composition norms and normalization limits are unchanged.",
       "source_runs": [
         46561207405,
         46563370979,

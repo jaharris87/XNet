@@ -157,16 +157,19 @@ references record replacement values in `field_updates`. GNU 16/macOS and
 GNU 13/Linux results straddle one printed digit for `heat_alpha` He4 in zone 2
 and `batch_alpha` Zn60 in zones 2, 6, 10 and 14. Those entries allow `1e-9`
 and `1e-11`, respectively, with matching zone-specific L1, L-infinity and
-printed-sum limits. Other selected-species bounds and the independent
+printed-sum limits, except for the `heat_alpha` L1 and printed-sum limits
+described below. Other selected-species bounds and the independent
 normalization-to-one limits are unchanged. These are characterization
 comparisons at diagnostic precision, not trajectory-accuracy requirements.
 
 The hosted build uses the default `-march=native`, so its output also depends
-on the runner CPU model. Two zone 2 limits cover the differences observed on
-AMD EPYC 9V45, AMD EPYC 9V74 and Intel Xeon 6975P-C runners: `heat_alpha` L1
-and printed sum allow `1.5e-9` (one He4 unit plus trace Ne20 variation; He4
-and L-infinity stay at `1e-9`), and the `bdf_sn160` printed sum allows
-`5e-7`. Each reference records the runs in `field_updates`.
+on the runner CPU model. Three zone 2 limits in two cases cover the
+differences observed on AMD EPYC 9V45, AMD EPYC 9V74 and Intel Xeon 6975P-C
+runners. The `heat_alpha` L1 and printed-sum limits allow `1.5e-9` (one He4
+unit plus trace Ne20 variation; He4 and L-infinity stay at `1e-9`). The
+`bdf_sn160` printed sum allows `5.4e-7`, derived from the Intel deviation of
+`3.556e-7` by the rule below. Each reference records the runs in
+`field_updates`.
 
 Each reference records characterized final step counts for diagnosis:
 `tnsn_alpha` records 2841 for every zone, `heat_alpha` records 654, 600, 553,
@@ -316,6 +319,7 @@ compares directly with one, then adds the same cross-canonical envelope.
 | `bdf_sn160` z1 printed sum | `4.866186044e-7` | `5e-14` | `7.299279566e-7` | `7.3e-7` |
 | `bdf_sn160` z3 printed sum | `4.696526643e-7` | `5e-13` | `7.0447949645e-7` | `7.1e-7` |
 | `bdf_sn160` z3 normalization to one | canonical offset `3.01014263357e-5` plus `4.696526643e-7` | `5e-13` | `3.080590583215e-5` | `3.1e-5` |
+| `bdf_sn160` z2 printed sum (Intel Xeon 6975P-C runner, screening-corrected reference) | `3.556119479e-7` | `5e-13` | `5.334184218e-7` | `5.4e-7` |
 
 The `tnsn_torch47` selected setting remains one zone-wide `all_selected`
 coefficient because that is the existing smallest supported category. All

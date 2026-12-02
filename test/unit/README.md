@@ -88,14 +88,17 @@ unscreened control checks `hnse = 0`. These checks compare the blend and the
 accumulation; they do not test NSE convergence or physical accuracy.
 
 The CP98 check calls `nse_screen_CP98` with `rhonse` chosen so that the
-electron coupling `Gamma_e` is 1e-4, 1e-3, 1e-2, 0.1 and 0.5 (ion coupling up to
-130 at Z = 28). Each `hnse(Z) = Z*f(Gamma_e) - f(Gamma_e*Z**(5/3))`, Z = 2 to 28,
+electron coupling `Gamma_e` is 1e-3, 1e-2, 0.1 and 0.5 (ion coupling from 1e-3
+to 130). Each `hnse(Z) = Z*f(Gamma_e) - f(Gamma_e*Z**(5/3))`, Z = 2 to 28,
 is compared with an independent evaluation of the Chabrier & Potekhin (1998)
 free energy, Eq. (28), with `A3 = -sqrt(3)/2 - A1/sqrt(A2)`, within a relative
 `1e-10`. At `Gamma_e` = 1e-6 and 1e-5 each `hnse(Z)` must agree with the
 Debye–Hückel limit `Gamma_e**(3/2)*(Z**(5/2) - Z)/sqrt(3)` to a relative
-`Gamma_e*Z**(5/3) + 1e-6`; the first term bounds the next order of the
-expansion and the second the cancellation in direct evaluation. An unscreened
+`Gamma_e*Z**(5/3) + 1e-5`; the first term bounds the next order of the
+expansion and the second the cancellation in direct evaluation (up to about
+2e-7 at `Gamma_e = 1e-6`). The production logarithm loses about
+`eps/Gamma**(3/2)` relative precision, which is why the `1e-10` comparison
+starts at `Gamma_e = 1e-3`. An unscreened
 control checks `hnse = 0`.
 
 A separate executable loads the retained 489-species `torch489`

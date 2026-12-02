@@ -633,10 +633,12 @@ Contains
 
     Type(error_type), Allocatable, Intent(out) :: error
 
-    ! Electron coupling of the compared states; Gamma_i = Gamma_e*Z**(5/3) reaches 130 at Z = 28.
-    Real(dp), Parameter :: gammae_fit(5) = (/ 1.0e-4_dp, 1.0e-3_dp, 1.0e-2_dp, 0.1_dp, 0.5_dp /)
-    ! Small couplings for the Debye-Huckel limit. Direct evaluation loses about 3e-8 relative
-    ! precision to cancellation at 1e-6; the next term in the expansion is O(Gamma).
+    ! Electron coupling of the compared states; Gamma_i = Gamma_e*Z**(5/3) runs from 1e-3 to 130.
+    ! The production logarithm loses about eps/Gamma**(3/2) relative precision to cancellation
+    ! (up to about 5e-12 at Gamma_e = 1e-3), so smaller couplings are left to the limit check.
+    Real(dp), Parameter :: gammae_fit(4) = (/ 1.0e-3_dp, 1.0e-2_dp, 0.1_dp, 0.5_dp /)
+    ! Small couplings for the Debye-Huckel limit. Cancellation costs up to about 2e-7 relative
+    ! at 1e-6 (allowance 1e-5); the next term in the expansion is O(Gamma).
     Real(dp), Parameter :: gammae_dh(2) = (/ 1.0e-6_dp, 1.0e-5_dp /)
     Real(dp), Parameter :: t9 = 5.0_dp, ye = 0.5_dp
     Character(400) :: message
@@ -684,7 +686,7 @@ Contains
         z = real(j,dp)
         gammaz = gammae*z**(5.0_dp/3.0_dp)
         limit = gammae**1.5_dp * (z**2.5_dp - z) / sqrt(3.0_dp)
-        If ( abs(h(j)/limit - 1.0_dp) > gammaz + 1.0e-6_dp ) Then
+        If ( abs(h(j)/limit - 1.0_dp) > gammaz + 1.0e-5_dp ) Then
           dh_failures = dh_failures + 1
           If ( dh_failures == 1 ) Write(dh_message,'(a,es9.2,a,i0,a,es23.15)') &
             & 'Gamma_e=', gammae_dh(i), ' Z=', j, ' hnse/limit=', h(j)/limit

@@ -39,6 +39,14 @@ provide no replacement solver, EOS, or provider routines. The first configuratio
 GNU Fortran with `EOS=STARKILLER`, `MATRIX_SOLVER=dense`, and MPI, OpenMP, and
 GPU disabled. Other configurations require their own evidence.
 
+The same targets run with an `MATRIX_SOLVER=MA48` or `PARDISO_MKL` archive.
+The Makefile reads the solver from the build's `config.txt` and then skips
+the diagnostic and worker-storage probes, which inspect the dense solver's
+Jacobian arrays; the overlap test requires a dense library. For a
+`PARDISO_MKL` archive built without `LAPACK_VER=MKL`, pass the application's
+oneMKL link line, for example `XNET_LIBS='...'`, on the `make -C test/library`
+command line.
+
 The batch runner preserves failed-command output and records a timeout with
 `returncode: null` and `timeout_seconds`, without claiming a program exit
 status. Its focused runner checks use the regression suite's pytest dependency:

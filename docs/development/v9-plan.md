@@ -208,7 +208,8 @@ solver indices. Its [native checks and independent result reviews](https://githu
 pass for GNU11.4/oneMKL2026.1 GNU LP64 with the sequential oneMKL layer,
 including one/two/four-worker component checks and standalone BE/BDF histories.
 These results do not expand support to other configurations.
-The application library remains dense-only.
+The v9.0 application library is dense-only; CPU sparse solvers are added for
+v9.0.1 in [#257](https://github.com/jaharris87/XNet/issues/257).
 Standalone trajectories keep their interpolation
 and integrator history rather than becoming repeated constant-condition burns.
 Important v9 worker/zone-storage work in [#185](https://github.com/jaharris87/XNet/issues/185)

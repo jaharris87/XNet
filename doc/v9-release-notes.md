@@ -11,6 +11,38 @@ The [v9 validation record](https://github.com/jaharris87/XNet/issues/132#issueco
 lists the checked source versions, configurations and remaining limits.
 Release publication is tracked in [issue #126](https://github.com/jaharris87/XNet/issues/126).
 
+## v9.0.1
+
+v9.0.1 corrects three screening defects and allows CPU library builds with
+the MA48 and oneMKL PARDISO sparse solvers. Public interfaces and input
+formats are unchanged. The release is tracked in
+[issue #254](https://github.com/jaharris87/XNet/issues/254).
+
+- **Screening blend temperature derivatives**
+  ([#251](https://github.com/jaharris87/XNet/issues/251)). Between weak,
+  intermediate and strong screening, `dh/dT9` omitted the temperature
+  derivative of the blend weight. This changes the temperature column of the
+  Jacobian, and therefore self-heating trajectories and solver work, on CPU
+  and GPU. Runs with prescribed temperature are unchanged. The heat_alpha,
+  heat_sn160, bdf_sn160 and batch_alpha regression references were updated.
+- **NSE intermediate-to-strong blend**
+  ([#252](https://github.com/jaharris87/XNet/issues/252)). `nse_screen`
+  blended in the reverse direction when the intermediate value was below the
+  strong value. Only screened NSE with a proton-capture `lambda` between 2
+  and 5 is affected; in sampled SN160 states this required densities of
+  about 1e12 g/cm³ or more.
+- **CP98 NSE coefficient**
+  ([#253](https://github.com/jaharris87/XNet/issues/253)). `A3` now follows
+  Chabrier & Potekhin (1998), `-sqrt(3)/2 - A1/sqrt(A2)`. CP98 screening is
+  the first NSE solve before XNet screening; in the maintained cases only
+  solver iteration counts and trace species change.
+- **CPU sparse-solver libraries**
+  ([#257](https://github.com/jaharris87/XNet/issues/257)). `make libxnet`
+  accepts `MATRIX_SOLVER=MA48` and `PARDISO_MKL` with MPI and GPU off; see
+  [CPU sparse solvers](library-api.md#cpu-sparse-solvers). oneMKL PARDISO
+  finalization no longer fails after the OpenMP runtime has replaced worker
+  threads.
+
 ## Upgrading standalone runs
 
 - **Build from the repository root.** `source/Makefile` is gone. `make -j`

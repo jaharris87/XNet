@@ -379,14 +379,16 @@ default `LAPACK_VER=MKL` puts its link line in `XNET_LIBS`. Otherwise name the
 LAPACK the application links on the `make` command line (a value from the
 environment is replaced by `MKL`), for example `LAPACK_VER=LIBSCI` on a Cray
 system, and add oneMKL to the application's link line after `XNET_ARCHIVE`
-and `XNET_LIBS`. XNet passes default-kind integers to `pardiso`, so link
-oneMKL's LP64 interface (`libmkl_gf_lp64` with GNU Fortran); the recorded
-oneMKL checks used its sequential threading layer:
+and `XNET_LIBS`:
 
 ```sh
 make BUILD_NAME=library-pardiso MPI_MODE=OFF OPENMP_MODE=OFF GPU_MODE=OFF \
   MATRIX_SOLVER=PARDISO_MKL LAPACK_VER=LIBSCI EOS=STARKILLER -j libxnet
 ```
+
+XNet passes default-kind integers to `pardiso`, so link oneMKL's LP64
+interface (`libmkl_gf_lp64` with GNU Fortran). The recorded oneMKL checks used
+its sequential threading layer.
 
 The stand-alone `xnet` and `xnse` programs still require `LAPACK_VER=MKL` with
 `PARDISO_MKL`.

@@ -120,7 +120,7 @@ endif
 
 # The maintained PARDISO implementation is the oneMKL interface. Selecting it
 # chooses MKL unless the caller supplied an incompatible LAPACK_VER, which is
-# rejected below.
+# rejected below for xnet and xnse.
 ifeq ($(MATRIX_SOLVER),PARDISO_MKL)
   LAPACK_VER := MKL
 endif

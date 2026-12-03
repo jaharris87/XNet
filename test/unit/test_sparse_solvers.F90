@@ -806,7 +806,7 @@ Contains
 #if defined(TEST_PARDISO_MKL) && !defined(TEST_REAL_SOLVER)
     If ( allocated(error) ) Return
 
-    ! After a region with a different team size, the OpenMP runtime may run the initialized team
+    ! After a region with a smaller team, the OpenMP runtime may run the initialized team
     ! on new threads, which have no threadprivate solver storage. Finalize must skip them.
     Call jacobian_initialize(trim(component_data_dir))
     Call reset_solver_probe
@@ -827,6 +827,13 @@ Contains
     Call check(error,all(released),'finalize skips workers without solver storage')
     If ( allocated(error) ) Return
     Call check(error,call_count == nzbatchmx,'release only the handles of workers with solver storage')
+    If ( allocated(error) ) Return
+    Call check(error,all(phase_history(1:nzbatchmx) == -1),'release the stored factors of workers with storage')
+    If ( allocated(error) ) Return
+    Do i = 1, nzbatchmx
+      Call check(error,count(handle_history(1:nzbatchmx) == i) == 1,'each remaining handle released once')
+      If ( allocated(error) ) Return
+    EndDo
 #endif
 
     Deallocate (released)

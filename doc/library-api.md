@@ -397,9 +397,10 @@ Results agree with the dense solver to the accuracy of the linear solves, not
 bit for bit; see the [sparse-solver qualification](../test/qualification/sparse_backends/README.md)
 for the comparison used. With `OPENMP_MODE=ON`, each thread keeps its own
 solver state, so initialize and finalize with the same fixed team, as above.
-An application region with a different team size in between can make the
-OpenMP runtime replace worker threads; oneMKL PARDISO factors held by replaced
-threads are not released at finalization. oneMKL PARDISO with more than one XNet OpenMP thread is not qualified
+If a smaller application team runs in between, the OpenMP runtime may replace
+worker threads (observed with libgomp); finalization still succeeds, but
+oneMKL PARDISO factors held by replaced threads are not released. oneMKL
+PARDISO with more than one XNet OpenMP thread is not qualified
 ([#193](https://github.com/jaharris87/XNet/issues/193)); use one thread or
 `OPENMP_MODE=OFF` with `PARDISO_MKL`.
 

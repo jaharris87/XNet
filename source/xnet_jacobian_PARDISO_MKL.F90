@@ -304,7 +304,7 @@ Contains
     ! XNet arrays. Unused (zero) handles need no release. Call outside parallel regions with the
     ! initialized OpenMP team; network tables and controls must still exist.
     !
-    ! After a region with a different team size, the OpenMP runtime may run the team on new
+    ! After a region with a smaller team, the OpenMP runtime may run the team on new
     ! threads without threadprivate storage, so each thread checks its own handle table. Factors
     ! held by threads the runtime has ended cannot be released.
     !-----------------------------------------------------------------------------------------------

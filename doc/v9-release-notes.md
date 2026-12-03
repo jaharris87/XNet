@@ -24,15 +24,17 @@ formats are unchanged. The release is tracked in
   derivative of the blend weight. This changes the temperature column of the
   Jacobian, and therefore self-heating trajectories and step and Newton
   iteration counts, on CPU and GPU. In the regression cases, final mass
-  fractions change by up to 3e-4 and T9 by up to 6e-4 (SN160 with BDF); the
-  heat_alpha, heat_sn160, bdf_sn160 and batch_alpha references were updated.
+  fractions change by up to 3.2e-4 and T9 by up to 6.3e-4 (SN160 with BDF);
+  the heat_alpha, heat_sn160, bdf_sn160 and batch_alpha references were
+  updated.
   Runs with prescribed temperature are unchanged.
 - **NSE intermediate-to-strong blend**
   ([#252](https://github.com/jaharris87/XNet/issues/252)). `nse_screen`
   blended in the reverse direction for proton captures whose weak-screening
   parameter λ is between 2 and 5 and whose intermediate value is below the
-  strong value. In sampled SN160 states this happened only at T9 30-40 and
-  ρ ≥ 1e12 g/cm³, where some Ge and Ga mass fractions changed by up to 14%.
+  strong value. In converged sampled SN160 states the final solution used
+  this branch only at T9 30-40 and ρ ≥ 1e12 g/cm³, where some Ge and Ga mass
+  fractions changed by up to 14.3%.
 - **CP98 NSE coefficient**
   ([#253](https://github.com/jaharris87/XNet/issues/253)). `A3` now follows
   Chabrier & Potekhin (1998), `-sqrt(3)/2 - A1/sqrt(A2)`; it was
@@ -40,9 +42,15 @@ formats are unchanged. The release is tracked in
   NSE first solves with CP98 screening; that composition starts the XNet
   screening iteration, and the CP98 solution is returned if the XNet
   screening solves fail. In the regression cases only iteration counts and
-  trace species change. In sampled SN160 states at T9 3-5 and ρ 1e10-1e11
-  g/cm³, mass fractions above 1e-6 change by up to 3%, and by up to 0.6% at
-  T9 4-10 and ρ 1e8-1e10.
+  trace species change. In sampled SN160 states, mass fractions above 1e-6
+  change by up to 3% at T9 3-5 and ρ 1e10-1e11 g/cm³, and by up to 0.6% at
+  T9 4-10 and ρ 1e8-1e10. These differences come mostly from where the XNet
+  screening iteration starts and stops
+  ([#220](https://github.com/jaharris87/XNet/issues/220)), not from the
+  screened equilibrium: at T9 3-5, v9.0 often returned a solution whose
+  screening was evaluated once on the initial guess, and v9.0.1 returns the
+  converged iteration; at T9 4-10 the difference disappears when the
+  iteration is run to convergence.
 - **CPU sparse-solver libraries**
   ([#257](https://github.com/jaharris87/XNet/issues/257)). `make libxnet`
   accepts `MATRIX_SOLVER=MA48` and `PARDISO_MKL` with MPI and GPU off; see
@@ -53,7 +61,8 @@ formats are unchanged. The release is tracked in
 v9.0.1 was checked with serial and CPU OpenMP builds: GNU Fortran 16.2 on
 macOS arm64, and oneMKL 2026.1 PARDISO with GNU Fortran 11.4 on Linux x86_64.
 GPU, MPI and application builds were not rerun for v9.0.1. The sections below
-describe v9.0, including its checked configurations.
+describe v9.0, including its checked configurations; the Known limits list
+is current for v9.0.1.
 
 ## Upgrading standalone runs
 

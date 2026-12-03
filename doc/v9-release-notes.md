@@ -22,26 +22,38 @@ formats are unchanged. The release is tracked in
   ([#251](https://github.com/jaharris87/XNet/issues/251)). Between weak,
   intermediate and strong screening, `dh/dT9` omitted the temperature
   derivative of the blend weight. This changes the temperature column of the
-  Jacobian, and therefore self-heating trajectories and solver work, on CPU
-  and GPU. Runs with prescribed temperature are unchanged. The heat_alpha,
-  heat_sn160, bdf_sn160 and batch_alpha regression references were updated.
+  Jacobian, and therefore self-heating trajectories and step and Newton
+  iteration counts, on CPU and GPU. In the regression cases, final mass
+  fractions change by up to 3e-4 and T9 by up to 6e-4 (SN160 with BDF); the
+  heat_alpha, heat_sn160, bdf_sn160 and batch_alpha references were updated.
+  Runs with prescribed temperature are unchanged.
 - **NSE intermediate-to-strong blend**
   ([#252](https://github.com/jaharris87/XNet/issues/252)). `nse_screen`
-  blended in the reverse direction when the intermediate value was below the
-  strong value. Only screened NSE with a proton-capture `lambda` between 2
-  and 5 is affected; in sampled SN160 states this required densities of
-  about 1e12 g/cm³ or more.
+  blended in the reverse direction for proton captures whose weak-screening
+  parameter λ is between 2 and 5 and whose intermediate value is below the
+  strong value. In sampled SN160 states this happened only at T9 30-40 and
+  ρ ≥ 1e12 g/cm³, where some Ge and Ga mass fractions changed by up to 14%.
 - **CP98 NSE coefficient**
   ([#253](https://github.com/jaharris87/XNet/issues/253)). `A3` now follows
-  Chabrier & Potekhin (1998), `-sqrt(3)/2 - A1/sqrt(A2)`. CP98 screening is
-  the first NSE solve before XNet screening; in the maintained cases only
-  solver iteration counts and trace species change.
+  Chabrier & Potekhin (1998), `-sqrt(3)/2 - A1/sqrt(A2)`; it was
+  `-2*sqrt(3) - A1/sqrt(A2)`, which gave four times the Debye-Hückel limit.
+  NSE first solves with CP98 screening; that composition starts the XNet
+  screening iteration, and the CP98 solution is returned if the XNet
+  screening solves fail. In the regression cases only iteration counts and
+  trace species change. In sampled SN160 states at T9 3-5 and ρ 1e10-1e11
+  g/cm³, mass fractions above 1e-6 change by up to 3%, and by up to 0.6% at
+  T9 4-10 and ρ 1e8-1e10.
 - **CPU sparse-solver libraries**
   ([#257](https://github.com/jaharris87/XNet/issues/257)). `make libxnet`
   accepts `MATRIX_SOLVER=MA48` and `PARDISO_MKL` with MPI and GPU off; see
   [CPU sparse solvers](library-api.md#cpu-sparse-solvers). oneMKL PARDISO
-  finalization no longer fails after the OpenMP runtime has replaced worker
-  threads.
+  finalization no longer crashes when a smaller application OpenMP team ran
+  between initialization and finalization (observed with libgomp).
+
+v9.0.1 was checked with serial and CPU OpenMP builds: GNU Fortran 16.2 on
+macOS arm64, and oneMKL 2026.1 PARDISO with GNU Fortran 11.4 on Linux x86_64.
+GPU, MPI and application builds were not rerun for v9.0.1. The sections below
+describe v9.0, including its checked configurations.
 
 ## Upgrading standalone runs
 

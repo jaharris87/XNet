@@ -60,7 +60,13 @@ formats are unchanged. The release is tracked in
 
 v9.0.1 was checked with serial and CPU OpenMP builds: GNU Fortran 16.2 on
 macOS arm64, and oneMKL 2026.1 PARDISO with GNU Fortran 11.4 on Linux x86_64.
-GPU, MPI and application builds were not rerun for v9.0.1. The sections below
+GPU builds of `xnet` and `libxnet` were compiled but not run: CUDA/OpenACC
+with NVHPC 26.5 and CUDA 13.2 on Perlmutter, and HIP/OpenMP target with
+CCE 21.0.4 and ROCm 7.0.2 on Frontier, and with the v9.0 stack (CCE 20.0.0,
+ROCm 6.4.2). The ROCm 7.0.2 build used hipfort 7.0.2 built with CCE 21.0.4;
+with the OLCF hipfort 7.0.2 module, linking `xnet` fails on the undefined
+`rocblas_dgemm_kernel_name`. MPI and application builds were not rerun for
+v9.0.1. The sections below
 describe v9.0, including its checked configurations; the Known limits list
 is current for v9.0.1.
 

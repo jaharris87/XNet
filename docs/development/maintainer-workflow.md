@@ -169,8 +169,10 @@ Preserve unrelated user changes. Publish only material authorized for that
 repository and recipient; keep private conversations, credentials, account
 data, and restricted inputs out of public records.
 
-When the maintainer will start the next session, record the recipient's
-role, next authorized action, and stopping point in the linked checkpoint.
+When handing work to the maintainer to start the next session, record the
+recipient's role, next authorized action, and stopping point in the linked
+checkpoint. Standalone reviewers hand back through the playbook's PR comment
+procedure and leave the checkpoint for the maintainer or implementer.
 For implementation or other continuation, give the maintainer this prompt:
 
 ```text
@@ -178,10 +180,18 @@ Continue #<issue-or-PR>
 ```
 
 For independent review, link the playbook's neutral brief and record the
-pushed candidate SHA in the checkpoint. Give the maintainer the brief itself
-or a prompt that names the SHA and directs the reviewer to fetch only the
-brief comment by its URL. In either case, tell the reviewer to leave the PR
-description and other PR comments unread until they form their judgment.
+pushed candidate SHA in the checkpoint. Give the maintainer the brief text
+for a browser-only reviewer or one without API access. For a reviewer with
+API access, you can give a prompt naming the SHA and a request for just the
+brief comment, for example:
+
+```bash
+gh api repos/OWNER/REPO/issues/comments/COMMENT_ID --jq .body
+```
+
+A GitHub comment permalink opens the PR discussion. Ask the reviewer to
+leave the PR description and other PR comments unread until they form their
+judgment.
 
 End the handoff there. The maintainer chooses and starts the receiving
 session.
@@ -201,12 +211,15 @@ git rev-parse origin/<recorded-branch>
 git log --left-right --oneline origin/development...HEAD
 ```
 
-Inspect the diff and evidence for the claimed revision. Recover outstanding
-work or identify what is missing, and record any mismatch and its effect on
-the next action. Preserve local changes. Ask the responsible maintainer when
-scope, approval, or scientific interpretation is unclear. A checkpoint does
-not renew a scheduler approval or grant another provider access. Repeat a
-check when a change or missing evidence calls for it.
+Inspect the diff and evidence for the claimed revision. Check for review
+comments on the candidate posted since the last checkpoint. If returning
+from review, confirm that the records for all selected roles are on the PR
+before recording dispositions, then update the checkpoint. Recover
+outstanding work or identify what is missing, and record any mismatch and
+its effect on the next action. Preserve local changes. Ask the responsible
+maintainer when scope, approval, or scientific interpretation is unclear.
+A checkpoint does not renew a scheduler approval or grant another provider
+access. Repeat a check when a change or missing evidence calls for it.
 
 ## Investigation
 

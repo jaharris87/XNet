@@ -332,7 +332,8 @@ jobs:
         shell: bash
         run: |
           make BUILD_NAME=ci-gnu clean 2>&1 | tee pilot-logs/serial-clean.log
-          make BUILD_NAME=ci-gnu -j xnet xnse 2>&1 | tee pilot-logs/serial-build.log
+          # Fixed x86-64 target: -march=native gives each runner CPU model different machine code.
+          make BUILD_NAME=ci-gnu ARCHOPT=-march=x86-64-v3 -j xnet xnse 2>&1 | tee pilot-logs/serial-build.log
           xnet_executable="$GITHUB_WORKSPACE/build/ci-gnu/bin/xnet"
           xnse_executable="$GITHUB_WORKSPACE/build/ci-gnu/bin/xnse"
           test -x "$xnet_executable" && test -x "$xnse_executable"
@@ -348,10 +349,25 @@ jobs:
             --basetemp="$RUNNER_TEMP/xnet-regression" \
             2>&1 | tee pilot-logs/serial-regression.log
 
+      - name: Record regression output checksums
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          test -d "$RUNNER_TEMP/xnet-regression" || exit 0
+          cd "$RUNNER_TEMP/xnet-regression"
+          {
+            find . -type f \( -name 'ev_*' -o -name 'ts_*' \) | LC_ALL=C sort | xargs -r sha256sum
+            # The timer rows in net_diag are wall-clock times; hash the rest of the file.
+            for diag in $(find . -type f -name 'net_diag*' | LC_ALL=C sort); do
+              printf '%s  %s (timers removed)\n' "$(sed '/^Timers Summary:/,+14d' "$diag" | sha256sum | cut -c1-64)" "$diag"
+            done
+          } | tee "$GITHUB_WORKSPACE/pilot-logs/regression-checksums.log"
+
       - name: Build serial library and preprocessor
         shell: bash
         run: |
-          make BUILD_NAME=ci-gnu -j2 libxnet net_setup \
+          # build/ci-gnu/config.txt records ARCHOPT through FFLAGS, so reuse needs the same value.
+          make BUILD_NAME=ci-gnu ARCHOPT=-march=x86-64-v3 -j2 libxnet net_setup \
             2>&1 | tee pilot-logs/library-serial-build.log
 
       - name: Run serial library and guide quickstart checks

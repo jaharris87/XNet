@@ -162,15 +162,17 @@ described below. Other selected-species bounds and the independent
 normalization-to-one limits are unchanged. These are characterization
 comparisons at diagnostic precision, not trajectory-accuracy requirements.
 
-The hosted build uses the default `-march=native`, so its output also depends
-on the runner CPU model. Three zone 2 limits in two cases cover the
+Earlier hosted builds used the default `-march=native`, so their output
+depended on the runner CPU model. Three zone 2 limits in two cases cover the
 differences observed on AMD EPYC 9V45, AMD EPYC 9V74 and Intel Xeon 6975P-C
 runners. The `heat_alpha` L1 and printed-sum limits allow `1.5e-9` (one He4
 unit plus last-digit variation in a species not selected in zone 2; He4 and
 L-infinity stay at `1e-9`). The
 `bdf_sn160` printed sum allows `5.4e-7`, derived from the Intel deviation of
 `3.556e-7` by the rule below. Each reference records the runs in
-`field_updates`.
+`field_updates`. The hosted workflows now build the regression executables
+with `ARCHOPT=-march=x86-64-v3`, so every runner CPU model runs the same
+machine code; these limits are unchanged.
 
 Each reference records characterized final step counts for diagnosis:
 `tnsn_alpha` records 2841 for every zone, `heat_alpha` records 654, 600, 553,

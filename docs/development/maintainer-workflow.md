@@ -155,7 +155,11 @@ instead of copying them, and omit empty items:
 
 If GitHub is unavailable, keep a task-scoped Markdown note on the working
 branch or in an approved shared location, link it from the issue or PR later,
-and say which work exists only locally.
+and say which work exists only locally. Remove a note on the working branch
+before merge.
+
+A checkpoint is not a reviewer brief. Brief independent reviewers as the
+[review playbook](review-playbook.md) describes.
 
 **Before handing off,** inspect the branch, remotes, `HEAD`, staged and
 unstaged diffs, and untracked files. Commit and push intended work when
@@ -175,6 +179,7 @@ branches. After fetching, compare the checkout with the record:
 ```bash
 git status --short --branch --untracked-files=all
 git rev-parse HEAD
+git rev-parse origin/<recorded-branch>
 git log --left-right --oneline origin/development...HEAD
 ```
 
@@ -386,10 +391,9 @@ commit message merged into `main`.
   long unattended runs, suitable tool access, persistence, and capture of
   program status and output. A reviewer should be able to challenge the
   claims under review.
-- **Advisory preferences:** observed implementation quality, tool reliability,
-  independent perspectives, available quota, time, and cost. These are dated
-  experience, not policy. The repository ranks no vendor and assigns no model
-  to a phase.
+- **Advisory preferences:** weigh observed implementation quality, tool
+  reliability, independent perspectives, available quota, time, and cost. The
+  repository ranks no vendor and assigns no model to a phase.
 - **Discretionary:** provider, model, effort, and manual or automated
   execution within the constraints above. Delegate to another provider only
   when tooling, data access, and authorization permit it.

@@ -78,6 +78,21 @@ and claims directly, seek counterexamples and false passes, and report only
 evidence needed to understand the result. A local checkout may supplement the
 open PR but cannot replace it as the review source of record.
 
+The reviewer may be an independent human or a fresh-context agent. A different
+model family can add a useful perspective but is not required. The maintainer
+may route the same brief to another authorized tool or person manually.
+
+In a standalone review session, leave files, commits, remote refs, and the PR
+checkpoint untouched. After forming your judgment, post the review record and
+findings as a PR comment if you have GitHub write access. Otherwise, give the
+maintainer ready-to-post Markdown. Give the maintainer `Continue #<PR>` for
+the return to implementation and stop.
+
+The maintainer posts any returned review Markdown to the PR and routes any
+remaining selected roles using their neutral briefs. Start the dispositions
+session with the continuation prompt only after the PR has a review record
+for every selected role on that candidate.
+
 For implementation or design work, reviewers treat unwarranted complexity,
 new required dependencies, speculative generalization, and code that exists
 only to protect unsupported use as consequential findings. They should identify

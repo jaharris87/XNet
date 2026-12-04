@@ -198,6 +198,12 @@ intended for merge. Continue through the steps above unless the maintainer
 explicitly requested local-only work or a documented blocker prevents
 progress; report the blocker when handing off incomplete work.
 
+Another developer, using any tool or none, must be able to continue
+substantial work from the fork's issue, Git history, PR, and validation
+records without the original conversation. Before starting, pausing,
+resuming, or handing off such work, follow "Checkpoints and handoff" in
+`docs/development/maintainer-workflow.md`.
+
 ## Communication
 
 Write for an XNet collaborator who understands Fortran, reaction networks,

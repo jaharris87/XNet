@@ -153,6 +153,15 @@ instead of copying them, and omit empty items:
   approaches and what ruled them out, open questions, who must approve what,
   the first safe next action, and the completion conditions.
 
+For an implementation checkpoint, copy whichever lines are useful:
+
+```markdown
+- **Task and authority** — [issue and approval]; preserve [scientific or interface constraint].
+- **Recoverable work** — [branch] at [pushed SHA]; [worktree state and any local-only work].
+- **Progress and evidence** — [run or comparison] at [revision] showed [result]; [remaining check].
+- **Decisions and next action** — [choice and reason]; [role] will [authorized action] and stop at [decision or result].
+```
+
 If GitHub is unavailable, keep a task-scoped Markdown note on the working
 branch or in an approved shared location, link it from the issue or PR later,
 and say which work exists only locally. Remove a note on the working branch
@@ -220,6 +229,16 @@ its effect on the next action. Preserve local changes. Ask the responsible
 maintainer when scope, approval, or scientific interpretation is unclear.
 A checkpoint does not renew a scheduler approval or grant another provider
 access. Repeat a check when a change or missing evidence calls for it.
+
+If a session ends unexpectedly or exhausts its quota, use the latest
+checkpoint even if there was no outgoing message. Look for newer commits,
+PR reviews, CI results, and run records. If you can access the original
+worktree, inspect its local commits and staged, unstaged, and untracked
+changes before editing. Check the owner and status of a running job before
+considering a repeat. If the worktree or outputs are inaccessible, record
+what you recovered, what is unknown, and where the evidence ends. Update
+the checkpoint and continue from the last supported state. Ask the owner
+for missing inputs or approval when they affect the next action.
 
 ## Investigation
 
@@ -413,6 +432,31 @@ commit message merged into `main`.
 
 ## Choosing a developer or reviewer
 
+One developer can carry a small change from scoping through self-review.
+For substantial work, split, combine, or revisit the responsibilities below
+when a change of expertise, access, or available time justifies the handoff.
+Independent review still needs fresh context.
+
+| Role | Inputs and useful capabilities | Result and handoff point |
+| --- | --- | --- |
+| Scoping and requirements | Use the reported problem and affected use cases to identify scientific and interface constraints. | Issue with acceptance criteria, exclusions, and questions for the maintainer. Seek a decision if scientific intent is unclear. |
+| Investigation and design | Trace the relevant Fortran, solver, or build paths using the issue, inputs, and prior results. | Recommend the smallest credible change and how to test it. Take consequential scientific or architectural choices to the maintainer. |
+| Preparation, baseline, and tests | Use a named revision and representative inputs to reproduce behavior and design a check that can detect the defect. | Hand off a repeatable baseline and the failing case when practical. Identify the quantities and configurations the check covers. |
+| Core implementation | Apply the approved scope and baseline tests with the Fortran or tooling skills the change requires. | Hand off a recoverable revision with the focused diff, checks run, and known gaps. |
+| Integration and validation | Exercise the candidate in the affected configurations. Use direct run evidence and justified comparisons for numerical claims. | Record results and limits at the tested revision. Complete self-review, push the candidate, and open a draft PR to development before independent review. |
+| Independent adversarial review | Use the neutral brief, pushed draft-PR SHA, diff, and permitted evidence. Choose a reviewer who can challenge the claims for the selected risks. | Record findings or PASS, checks, and limitations under the [review playbook](review-playbook.md). Stop before repair. |
+| Findings adjudication, repair, and revalidation | Trace each recorded finding to its consequence. Assess the evidence and the risk introduced by a repair. | Record dispositions, fixes, replacement SHA, and checks. Route substantive changes for independent re-review when warranted. Escalate scientific disagreements. |
+| Maintainer acceptance and integration | The maintainer weighs acceptance criteria, validation, dispositions, residual risk, and development freshness. | Accept, request changes, or defer. The maintainer owns ordinary feature merges and initiates post-merge closeout. |
+
+One path through an issue:
+
+```text
+Scope → investigate/design ↔ characterize/test → implement ↔ validate
+Validated candidate → self-review → push and open draft PR → independent review
+Findings → disposition → repair and revalidate if needed → re-review when warranted
+Resolved review + final checks → maintainer decision → merge and closeout if accepted
+```
+
 - **Required with any person or tool:** the issue's scope, authorized access
   and actions, evidence appropriate to the risk, separation of independent
   review from implementation, and human maintainer decisions.
@@ -428,6 +472,20 @@ commit message merged into `main`.
 - **Discretionary:** provider, model, effort, and manual or automated
   execution within the constraints above. Delegate to another provider only
   when tooling, data access, and authorization permit it.
+
+For a localized edit with a reproducer, favor a developer who can make the
+change and run that comparison economically. For an unexplained BDF
+residual, deeper numerical reasoning may be worth the extra time or quota
+to distinguish a Jacobian defect from a tolerance or reference problem.
+For a facility run, prioritize authorized hardware access and reliable
+capture of placement, direct status, and outputs.
+
+When a choice matters, add a sentence to the task's next-action checkpoint.
+Suggest a capability or, with dated evidence from comparable work, a
+candidate model, harness, or reasoning effort. The maintainer or authorized
+developer can choose another based on availability, cost, or experience.
+Keep this rationale in the task record and give independent reviewers the
+neutral brief.
 
 ## Coordinated umbrella work
 

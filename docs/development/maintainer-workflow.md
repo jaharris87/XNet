@@ -18,11 +18,15 @@ The fork's branches have distinct roles:
 - feature branches start from the current `development` branch and target PRs
   back to `development`.
 
-Agent-created feature branches normally use:
+Name a feature branch for its issue, for example:
 
 ```text
-codex/<issue-number>-<short-name>
+work/<issue-number>-<short-name>
 ```
+
+An existing or tool-generated prefix is also acceptable. A prefix does not
+say who owns the work or which tool must continue it. Continue on a suitable
+existing branch without renaming it when the developer changes.
 
 Confirm the base branch and worktree state before branching. Preserve user
 changes and report any overlap with the intended work.
@@ -111,6 +115,75 @@ historical records merely to apply this convention without separate authority.
 An issue can add task-specific detail while repository-wide safety,
 compatibility, and evidence requirements remain in force. Report conflicts or
 ambiguous authority to the maintainer before proceeding.
+
+### Checkpoints and handoff
+
+Keep a short checkpoint for medium- or high-risk work and for any task that
+spans sessions or worktrees or involves scientific decisions or costly
+validation. A brief low-risk change needs only the ordinary issue, diff, and
+PR.
+
+The checkpoint extends the status or handoff record above. The governing
+issue's record is the starting point. Before a PR exists, add short dated
+checkpoints to the issue. Once a draft PR exists, link it from the issue and
+keep candidate-specific updates on the PR. Preserve earlier evidence and
+decisions in dated comments or revisioned reports. Give independent tasks
+their own issues. For parallel work on one issue, identify each branch and
+worktree in its own comment and link those comments from the issue.
+
+Update the checkpoint when scoping starts, when an investigation changes the
+plan, when a decision or failed approach changes the next action, when a
+candidate is pushed, when a validation or review round finishes, when work
+blocks, pauses, or changes hands, and when it closes. Link existing records
+instead of copying them, and omit empty items:
+
+- **Task and authority:** issue and parent, phase, approved scope and
+  exclusions, scientific constraints, acceptance criteria, and the current
+  plan or decision with who approved it. Distinguish proposals from approved
+  choices.
+- **Recoverable work:** fork, branch, base and current commit, pushed SHA, and
+  PR. State whether the worktree is clean, which staged, unstaged, or
+  untracked files matter and how an authorized successor can retrieve them,
+  and any running jobs or checks, their owner, and their IDs.
+- **Progress and evidence:** completed work and outstanding criteria. For each
+  material result give the revision, configuration, command or run, outcome,
+  and limits. Label interpretations, assumptions, missing checks, and
+  inaccessible evidence.
+- **Decisions and next action:** decisions and their reasons, failed
+  approaches and what ruled them out, open questions, who must approve what,
+  the first safe next action, and the completion conditions.
+
+If GitHub is unavailable, keep a task-scoped Markdown note on the working
+branch or in an approved shared location, link it from the issue or PR later,
+and say which work exists only locally.
+
+**Before handing off,** inspect the branch, remotes, `HEAD`, staged and
+unstaged diffs, and untracked files. Commit and push intended work when
+allowed, or use an approved restricted transfer with its base commit and
+retrieval instructions. Identify remaining local edits and external runs.
+Preserve unrelated user changes. Publish only material authorized for that
+repository and recipient; keep private conversations, credentials, account
+data, and restricted inputs out of public records.
+
+**When resuming,** start from the issue and the root `AGENTS.md`. Work in the
+intended worktree and confirm that the tool loaded that file. If it did not,
+record the tool and version, workspace root, and any relevant setting, then
+read the file explicitly if permitted. Verify the fork, applicable approval,
+latest checkpoint, PR, and remote head. Check other worktrees before switching
+branches. After fetching, compare the checkout with the record:
+
+```bash
+git status --short --branch --untracked-files=all
+git rev-parse HEAD
+git log --left-right --oneline origin/development...HEAD
+```
+
+Inspect the diff and evidence for the claimed revision. Recover outstanding
+work or identify what is missing, and record any mismatch and its effect on
+the next action. Preserve local changes. Ask the responsible maintainer when
+scope, approval, or scientific interpretation is unclear. A checkpoint does
+not renew a scheduler approval or grant another provider access. Repeat a
+check when a change or missing evidence calls for it.
 
 ## Investigation
 
@@ -301,6 +374,25 @@ requests targeting the repository's default branch. XNet feature PRs target
 this post-merge step. If a later PR to `main` is intended to close an issue
 that remains open, put the closing keyword in that PR description or in a
 commit message merged into `main`.
+
+## Choosing a developer or reviewer
+
+- **Required with any person or tool:** the issue's scope, authorized access
+  and actions, evidence appropriate to the risk, separation of independent
+  review from implementation, and human maintainer decisions.
+- **Recommended capabilities:** for a bounded edit, the ability to inspect and
+  verify the diff; for multi-module, numerical, or HPC work, sound reasoning
+  about the relevant Fortran, physics, configurations, and failure modes; for
+  long unattended runs, suitable tool access, persistence, and capture of
+  program status and output. A reviewer should be able to challenge the
+  claims under review.
+- **Advisory preferences:** observed implementation quality, tool reliability,
+  independent perspectives, available quota, time, and cost. These are dated
+  experience, not policy. The repository ranks no vendor and assigns no model
+  to a phase.
+- **Discretionary:** provider, model, effort, and manual or automated
+  execution within the constraints above. Delegate to another provider only
+  when tooling, data access, and authorization permit it.
 
 ## Coordinated umbrella work
 

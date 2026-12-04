@@ -55,6 +55,11 @@ and comparison; none of the other categories implies performance.
 
 ## Prepare a reviewer brief
 
+The implementer or maintainer may choose an independent human or a
+fresh-context agent. A different model family can add a useful perspective but
+is not required. The maintainer may route the same brief to another authorized
+tool or person manually.
+
 Independent review starts only after the candidate is committed, pushed, and
 present in a draft PR targeting `development`. Give each fresh-context
 reviewer a read-only brief containing:

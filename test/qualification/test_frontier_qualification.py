@@ -1079,111 +1079,113 @@ def test_helmholtz_allocatable_lifetime_matches_accelerator_model() -> None:
     if shutil.which("cpp") is None:
         pytest.skip("system C preprocessor is unavailable")
     repository = FRONTIER_DIRECTORY.parents[2]
-    completed = subprocess.run(
-        [
-            "cpp",
-            "-P",
-            "-C",
-            "-nostdinc",
-            "-DXNET_GPU",
-            "-DXNET_OMP_OL",
-            f"-I{repository / 'source'}",
-            str(repository / "tools" / "starkiller-helmholtz" / "actual_eos.F90"),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-    declarations = completed.stdout.split("contains", 1)[0]
-    assert "!$omp declare target link(itmax, jtmax, d, t)" in declarations
-    assert "!$omp declare target link(ttol, dtol)" in declarations
+    helmholtz = repository / "tools" / "starkiller-helmholtz"
 
-    omp_eos_type = subprocess.run(
-        [
-            "cpp",
-            "-P",
-            "-C",
-            "-nostdinc",
-            "-DXNET_GPU",
-            "-DXNET_OMP_OL",
-            f"-I{repository / 'source'}",
-            str(repository / "tools" / "starkiller-helmholtz" / "eos_type.F90"),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+    def preprocess(source: Path, *defines: str) -> str:
+        command = ["cpp", "-P", "-C", "-nostdinc"]
+        command.extend(f"-D{define}" for define in defines)
+        command.extend([f"-I{repository / 'source'}", str(source)])
+        completed = subprocess.run(
+            command, capture_output=True, text=True, check=False
+        )
+        assert completed.returncode == 0, completed.stderr
+        return completed.stdout
+
+    def routine(text: str, name: str) -> str:
+        body = text.split(f"subroutine {name}", 1)[1]
+        return body.split(f"end subroutine {name}", 1)[0]
+
+    def directives(text: str, sentinel: str) -> list[tuple[str, list[str]]]:
+        # Group each directive with its continuation lines.
+        grouped: list[tuple[str, list[str]]] = []
+        continued = False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith(sentinel):
+                assert not continued, f"directive continuation ends at {stripped!r}"
+                continue
+            content = stripped.removeprefix(sentinel).strip()
+            following = content.endswith("&")
+            content = content.removesuffix("&").strip()
+            if continued:
+                grouped[-1][1].append(content)
+            else:
+                grouped.append((content, []))
+            continued = following
+        assert not continued
+        return grouped
+
+    def names(clauses: list[str], prefix: str) -> list[str]:
+        listed: list[str] = []
+        for clause in clauses:
+            assert clause.startswith(prefix) and clause.endswith(")"), clause
+            listed.extend(name.strip() for name in clause[len(prefix) : -1].split(","))
+        return sorted(listed)
+
+    def declared(text: str, sentinel: str, prefix: str) -> list[str]:
+        declarations = directives(text.split("contains", 1)[0], sentinel)
+        return names(
+            [head for head, _ in declarations if head.startswith(prefix)], prefix
+        )
+
+    # The table mapping is the same source for every model; no #if selects it.
+    source = (helmholtz / "actual_eos.F90").read_text(encoding="utf-8")
+    for name in ("actual_eos_init", "actual_eos_finalize"):
+        body = routine(source, name)
+        assert not [
+            line for line in body.splitlines() if line.lstrip().startswith("#")
+        ], name
+
+    # CPU builds receive no accelerator directives from this file.
+    for defines in ((), ("XNET_OMP",)):
+        cpu = preprocess(helmholtz / "actual_eos.F90", *defines)
+        assert not [
+            line for line in cpu.splitlines() if line.lstrip().startswith("!$")
+        ], defines
+
+    # Every allocatable declared for device use is created, filled from the
+    # host, and released before the host deallocates it.
+    omp_eos = preprocess(helmholtz / "actual_eos.F90", "XNET_GPU", "XNET_OMP_OL")
+    omp_type = preprocess(helmholtz / "eos_type.F90", "XNET_GPU", "XNET_OMP_OL")
+    eos_linked = declared(omp_eos, "!$omp", "declare target link(")
+    type_linked = declared(omp_type, "!$omp", "declare target link(")
+    assert type_linked == sorted(["mintemp", "maxtemp", "mindens", "maxdens"])
+    assert {"itmax", "jtmax", "tlo", "ttol", "f", "dd2i_sav"} <= set(eos_linked)
+    expected = sorted(eos_linked + type_linked)
+
+    initialization = directives(routine(omp_eos, "actual_eos_init"), "!$omp")
+    assert [head for head, _ in initialization] == [
+        "target enter data",
+        "target update",
+    ]
+    assert names(initialization[0][1], "map(alloc:") == expected
+    assert names(initialization[1][1], "to(") == expected
+
+    finalization_text = routine(omp_eos, "actual_eos_finalize")
+    finalization = directives(finalization_text, "!$omp")
+    assert [head for head, _ in finalization] == ["target exit data"]
+    assert names(finalization[0][1], "map(release:") == expected
+    assert finalization_text.index("!$omp target exit data") < (
+        finalization_text.index("deallocate(")
     )
-    assert omp_eos_type.returncode == 0, omp_eos_type.stderr
-    declarations = omp_eos_type.stdout.split("contains", 1)[0]
+
+    acc_eos = preprocess(helmholtz / "actual_eos.F90", "XNET_GPU", "XNET_OACC")
+    acc_type = preprocess(helmholtz / "eos_type.F90", "XNET_GPU", "XNET_OACC")
+    assert declared(acc_eos, "!$acc", "declare create(") == eos_linked
     assert (
-        "!$omp declare target link(mintemp, maxtemp, mindens, maxdens)"
-        in declarations
+        "!$acc declare create(mintemp, maxtemp, mindens, maxdens)"
+        in acc_type.split("contains", 1)[0]
     )
 
-    initialization = completed.stdout.split("subroutine actual_eos_init", 1)[1]
-    initialization = initialization.split("end subroutine actual_eos_init", 1)[0]
-    assert "!$omp target enter data" in initialization
-    assert "map(to:itmax, jtmax, d, t)" in initialization
-    assert "map(to:ttol, dtol)" in initialization
-    assert "!$omp target update" not in initialization
-    assert "map(alloc:" not in initialization
-    assert "always" not in initialization
+    initialization = directives(routine(acc_eos, "actual_eos_init"), "!$acc")
+    assert [head for head, _ in initialization] == ["enter data", "update"]
+    assert names(initialization[0][1], "create(") == expected
+    assert names(initialization[1][1], "device(") == expected
 
-    finalization = completed.stdout.split("subroutine actual_eos_finalize", 1)[1]
-    finalization = finalization.split("end subroutine actual_eos_finalize", 1)[0]
-    assert "!$omp target exit data" in finalization
-    assert "map(release:itmax, jtmax, d, t)" in finalization
-    assert "map(release:ttol, dtol)" in finalization
-
-    openacc = subprocess.run(
-        [
-            "cpp",
-            "-P",
-            "-C",
-            "-nostdinc",
-            "-DXNET_GPU",
-            "-DXNET_OACC",
-            f"-I{repository / 'source'}",
-            str(repository / "tools" / "starkiller-helmholtz" / "actual_eos.F90"),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+    finalization_text = routine(acc_eos, "actual_eos_finalize")
+    finalization = directives(finalization_text, "!$acc")
+    assert [head for head, _ in finalization] == ["exit data"]
+    assert names(finalization[0][1], "delete(") == expected
+    assert finalization_text.index("!$acc exit data") < (
+        finalization_text.index("deallocate(")
     )
-    assert openacc.returncode == 0, openacc.stderr
-    declarations = openacc.stdout.split("contains", 1)[0]
-    assert "!$acc declare create(itmax, jtmax, d, t)" in declarations
-    assert "!$acc declare create(ttol, dtol)" in declarations
-
-    openacc_eos_type = subprocess.run(
-        [
-            "cpp",
-            "-P",
-            "-C",
-            "-nostdinc",
-            "-DXNET_GPU",
-            "-DXNET_OACC",
-            f"-I{repository / 'source'}",
-            str(repository / "tools" / "starkiller-helmholtz" / "eos_type.F90"),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert openacc_eos_type.returncode == 0, openacc_eos_type.stderr
-    declarations = openacc_eos_type.stdout.split("contains", 1)[0]
-    assert (
-        "!$acc declare create(mintemp, maxtemp, mindens, maxdens)" in declarations
-    )
-
-    initialization = openacc.stdout.split("subroutine actual_eos_init", 1)[1]
-    initialization = initialization.split("end subroutine actual_eos_init", 1)[0]
-    assert "!$acc update" in initialization
-    assert "!$acc device(itmax, jtmax, d, t)" in initialization
-    assert "!$acc device(ttol, dtol)" in initialization
-    assert "!$acc enter data" not in initialization
-
-    finalization = openacc.stdout.split("subroutine actual_eos_finalize", 1)[1]
-    finalization = finalization.split("end subroutine actual_eos_finalize", 1)[0]
-    assert "!$acc exit data" not in finalization

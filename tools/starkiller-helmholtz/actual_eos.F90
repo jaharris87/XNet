@@ -1698,22 +1698,22 @@ contains
         mindens = 10.d0**dlo
         maxdens = 10.d0**dhi
 
-#if defined(XNET_OMP_OL)
-        ! Establish the linked device descriptor and its initialized payload
-        ! together for these host-allocated variables.
+        ! Make the host-allocated tables and bounds present on the device, then
+        ! copy their initialized values. The OpenMP declare target link
+        ! variables have no device storage until this mapping.
+        ! actual_eos_finalize releases the mapping.
         !XDIR XENTER_DATA &
-        !XDIR XCOPYIN(mintemp, maxtemp, mindens, maxdens) &
-        !XDIR XCOPYIN(tlo, thi, dlo, dhi) &
-        !XDIR XCOPYIN(tstp, tstpi, dstp, dstpi) &
-        !XDIR XCOPYIN(ttol, dtol) &
-        !XDIR XCOPYIN(itmax, jtmax, d, t) &
-        !XDIR XCOPYIN(f, fd, ft, fdd, ftt, fdt, fddt, fdtt, fddtt) &
-        !XDIR XCOPYIN(dpdf, dpdfd, dpdft, dpdfdt) &
-        !XDIR XCOPYIN(ef, efd, eft, efdt, xf, xfd, xft, xfdt) &
-        !XDIR XCOPYIN(dt_sav, dt2_sav, dti_sav, dt2i_sav) &
-        !XDIR XCOPYIN(dd_sav, dd2_sav, ddi_sav, dd2i_sav) &
-        !XDIR XCOPYIN(do_coulomb, input_is_constant)
-#else
+        !XDIR XCREATE(mintemp, maxtemp, mindens, maxdens) &
+        !XDIR XCREATE(tlo, thi, dlo, dhi) &
+        !XDIR XCREATE(tstp, tstpi, dstp, dstpi) &
+        !XDIR XCREATE(ttol, dtol) &
+        !XDIR XCREATE(itmax, jtmax, d, t) &
+        !XDIR XCREATE(f, fd, ft, fdd, ftt, fdt, fddt, fdtt, fddtt) &
+        !XDIR XCREATE(dpdf, dpdfd, dpdft, dpdfdt) &
+        !XDIR XCREATE(ef, efd, eft, efdt, xf, xfd, xft, xfdt) &
+        !XDIR XCREATE(dt_sav, dt2_sav, dti_sav, dt2i_sav) &
+        !XDIR XCREATE(dd_sav, dd2_sav, ddi_sav, dd2i_sav) &
+        !XDIR XCREATE(do_coulomb, input_is_constant)
         !XDIR XUPDATE &
         !XDIR XDEVICE(mintemp, maxtemp, mindens, maxdens) &
         !XDIR XDEVICE(tlo, thi, dlo, dhi) &
@@ -1726,7 +1726,6 @@ contains
         !XDIR XDEVICE(dt_sav, dt2_sav, dti_sav, dt2i_sav) &
         !XDIR XDEVICE(dd_sav, dd2_sav, ddi_sav, dd2i_sav) &
         !XDIR XDEVICE(do_coulomb, input_is_constant)
-#endif
 
     end subroutine actual_eos_init
 
@@ -1880,7 +1879,6 @@ contains
 
       implicit none
 
-#if defined(XNET_OMP_OL)
       ! Release device mappings before deallocating their host storage.
       !XDIR XEXIT_DATA &
       !XDIR XDELETE(mintemp, maxtemp, mindens, maxdens) &
@@ -1894,7 +1892,6 @@ contains
       !XDIR XDELETE(dt_sav, dt2_sav, dti_sav, dt2i_sav) &
       !XDIR XDELETE(dd_sav, dd2_sav, ddi_sav, dd2i_sav) &
       !XDIR XDELETE(do_coulomb, input_is_constant)
-#endif
 
       ! Deallocate managed module variables
 

@@ -185,11 +185,12 @@ tolerance and L-infinity limit are `3.3e-5`, derived by the rule below from
 the zone 1 deviation. Zones 2-6 use the same value as a case-wide margin
 chosen by the maintainer, not from per-zone observations.
 
-The `bdf_sn160` L1 limit stays `5e-5` and decides for changes that conserve
-mass. A result that passes the printed-sum limit (at most `7.3e-7`) has
-L1 >= 2 * L-infinity - 7.3e-7, so a mass-conserving deviation in one species
-is limited to about `2.5e-5` in every zone. The `3.3e-5` selected-species and
-L-infinity limits matter only for changes that do not conserve mass. The L1 of
+The `bdf_sn160` L1 limit stays `5e-5`. Because the printed-sum limit (at most
+`7.3e-7`) also applies, and L1 >= 2 * L-infinity - |change in the printed sum|,
+every passing result has L-infinity at most about `2.54e-5`, whether or not the
+change conserves mass. The `3.3e-5` selected-species and L-infinity limits
+therefore never decide a result on their own; they add diagnostic lines when
+another check fails. Raising L1 later would make them decide again. The L1 of
 the Intel fixed-target run was not logged; by the same bound it was at least
 `4.30e-5`.
 

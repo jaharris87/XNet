@@ -202,8 +202,10 @@ A GitHub comment permalink opens the PR discussion. Ask the reviewer to
 leave the PR description and other PR comments unread until they form their
 judgment.
 
-End the handoff there. The maintainer chooses and starts the receiving
-session.
+For substantial work, finish by presenting the maintainer with the
+[next-session profile](#next-session-profile) and the paste-ready prompt.
+The maintainer chooses and starts the receiving session. Trivial tasks and
+routine continuation in the same session need no profile.
 
 **When resuming implementation or other continuation,** start from the issue
 and the root `AGENTS.md`. Work in the intended worktree and confirm that the
@@ -480,12 +482,64 @@ to distinguish a Jacobian defect from a tolerance or reference problem.
 For a facility run, prioritize authorized hardware access and reliable
 capture of placement, direct status, and outputs.
 
-When a choice matters, add a sentence to the task's next-action checkpoint.
-Suggest a capability or, with dated evidence from comparable work, a
-candidate model, harness, or reasoning effort. The maintainer or authorized
-developer can choose another based on availability, cost, or experience.
-Keep this rationale in the task record and give independent reviewers the
-neutral brief.
+### Next-session profile
+
+When the maintainer will start the next session for substantial work, put
+this short profile in your closing message. Link the checkpoint for the work
+and evidence. Give the maintainer a recommendation they can override. If you
+suggest a particular model or harness, date and link the observation from
+comparable work in the task record. Weigh known access, quota, cost, and time.
+When evidence or availability is unknown, describe the capabilities needed.
+The maintainer forwards only the prompt or neutral brief to an independent
+reviewer. Keep the profile, its rationale, and the checkpoint out of the
+reviewer's starting context.
+
+```markdown
+- **Next session** — [role · complexity and risk · checkpoint link]
+- **Choice** — [domain/model skills and tool access; suggested model and alternatives if supported]
+- **Effort and rationale** — [effort if selectable; why this choice fits the work and resources]
+- **Assignment** — [context or independence needed; authorized next action and stopping point]
+
+**Paste into the receiving session**
+
+> [continuation prompt or neutral review prompt]
+```
+
+Two examples from the handoffs on #295 illustrate what the maintainer sees.
+The review prompt is tied to the historical candidate.
+
+**Implementation handoff**
+
+- **Next session** — Documentation repair, moderate complexity (class D).
+  Ambiguous instructions can send the next session to the wrong role.
+  [Task record](https://github.com/jaharris87/XNet/pull/295#issuecomment-7422616872).
+- **Choice** — A careful Markdown editor with Git, a writable worktree,
+  and access to the PR can do this. Use an available coding model with
+  ordinary effort. The two reported cases give it a focused check.
+- **Assignment** — Implementation context is appropriate. Address the two
+  findings, check both handoff paths, and stop at the pushed review candidate.
+
+**Paste into the receiving session**
+
+> Continue #295
+
+**Independent review handoff**
+
+- **Next session** — Independent requirements/scope re-review, moderate
+  complexity (class D). The risk is exposing earlier verdicts at startup.
+  [Checkpoint](https://github.com/jaharris87/XNet/pull/295#issuecomment-7424302760).
+- **Choice** — If available, Gemini 4 Carbon High in Antigravity performed
+  read-only PR inspection in the
+  [December 4, 2026 review](https://github.com/jaharris87/XNet/pull/295#issuecomment-7422327740).
+  Another model or a human
+  familiar with GitHub review access can trace the same paths. Allow extra
+  reasoning time to check what each recipient can actually see.
+- **Assignment** — Start fresh. Inspect the pushed candidate against the
+  neutral brief. Stop after returning the review record under the playbook.
+
+**Paste into the receiving session** (API-capable reviewer)
+
+> Review candidate `9b27fa7b58be34b7bef9fa88f8f61c21a24e9d56`. Read only the brief with `gh api repos/jaharris87/XNet/issues/comments/7424296277 --jq .body` and follow it. Leave the PR description and other PR comments unread until you form your judgment.
 
 ## Coordinated umbrella work
 

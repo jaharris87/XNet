@@ -81,6 +81,11 @@ open PR but cannot replace it as the review source of record.
 The reviewer may be an independent human or a fresh-context agent. A different
 model family can add a useful perspective but is not required. The maintainer
 may route the same brief to another authorized tool or person manually.
+In a standalone review session, keep the repository and branch read-only:
+leave files, commits, and remote refs untouched. After forming your judgment,
+post the completed review record and findings as a PR comment if you can write
+to GitHub. Otherwise, give the maintainer ready-to-post Markdown. In either
+case, give the maintainer the paste-ready prompt for the next session and stop.
 
 For implementation or design work, reviewers treat unwarranted complexity,
 new required dependencies, speculative generalization, and code that exists

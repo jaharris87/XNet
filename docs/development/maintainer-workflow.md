@@ -171,23 +171,28 @@ data, and restricted inputs out of public records.
 
 When the maintainer will start the next session, record the recipient's
 role, next authorized action, and stopping point in the linked checkpoint.
-For independent review, link the playbook's neutral brief and the pushed
-candidate SHA there. Give the maintainer this prompt, which works in any
-tool started from an XNet checkout:
+For implementation or other continuation, give the maintainer this prompt:
 
 ```text
 Continue #<issue-or-PR>
 ```
 
+For independent review, link the playbook's neutral brief and record the
+pushed candidate SHA in the checkpoint. Give the maintainer the brief itself
+or a prompt that names the SHA and directs the reviewer to fetch only the
+brief comment by its URL. In either case, tell the reviewer to leave the PR
+description and other PR comments unread until they form their judgment.
+
 End the handoff there. The maintainer chooses and starts the receiving
 session.
 
-**When resuming,** start from the issue and the root `AGENTS.md`. Work in the
-intended worktree and confirm that the tool loaded that file. If it did not,
-record the tool and version, workspace root, and any relevant setting, then
-read the file explicitly if permitted. Verify the fork, applicable approval,
-latest checkpoint, PR, and remote head. Check other worktrees before switching
-branches. After fetching, compare the checkout with the record:
+**When resuming implementation or other continuation,** start from the issue
+and the root `AGENTS.md`. Work in the intended worktree and confirm that the
+tool loaded that file. If it did not, record the tool and version, workspace
+root, and any relevant setting, then read the file explicitly if permitted.
+Verify the fork, applicable approval, latest checkpoint, PR, and remote head.
+Check other worktrees before switching branches. After fetching, compare the
+checkout with the record:
 
 ```bash
 git status --short --branch --untracked-files=all

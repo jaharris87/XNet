@@ -177,10 +177,21 @@ Building the hosted executables for the fixed target `-march=x86-64-v3`
 runners still produced different `bdf_sn160`, `heat_sn160`, `heat_alpha` and
 `nse_sn160` output. The likely cause is glibc's vectorized `log`, which starts
 from the CPU's approximate-reciprocal instruction. The hosted workflows
-therefore keep `-march=native`. The `bdf_sn160` selected-species tolerance and
-L-infinity limit allow `3.3e-5` in every zone, derived by the rule below from
-the zone 1 ni56 deviation of `2.187e-5` that the fixed-target build produced
-on the Intel runner.
+therefore keep `-march=native`. On the Intel runner, the fixed-target build
+moved `bdf_sn160` zone 1 ni56 by `2.187e-5`. CI does not use that build; the
+observed runs of the `-march=native` build passed the previous `2e-5`
+selected-species and L-infinity limits. The `bdf_sn160` selected-species
+tolerance and L-infinity limit are `3.3e-5`, derived by the rule below from
+the zone 1 deviation. Zones 2-6 use the same value as a case-wide margin
+chosen by the maintainer, not from per-zone observations.
+
+The `bdf_sn160` L1 limit stays `5e-5` and decides for changes that conserve
+mass. A result that passes the printed-sum limit (at most `7.3e-7`) has
+L1 >= 2 * L-infinity - 7.3e-7, so a mass-conserving deviation in one species
+is limited to about `2.5e-5` in every zone. The `3.3e-5` selected-species and
+L-infinity limits matter only for changes that do not conserve mass. The L1 of
+the Intel fixed-target run was not logged; by the same bound it was at least
+`4.30e-5`.
 
 Each reference records characterized final step counts for diagnosis:
 `tnsn_alpha` records 2841 for every zone, `heat_alpha` records 654, 600, 553,

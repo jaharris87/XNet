@@ -505,23 +505,25 @@ reviewer's starting context.
 > [continuation prompt or neutral review prompt]
 ```
 
-Two examples from the handoffs on #295 illustrate what the maintainer sees.
-The review prompt is tied to the historical candidate.
+These examples use the implementation handoff on #294 and the subsequent
+review on #295. Both prompts illustrate past assignments.
 
 **Implementation handoff**
 
-- **Next session** — Documentation repair, moderate complexity (class D).
-  Ambiguous instructions can send the next session to the wrong role.
-  [Task record](https://github.com/jaharris87/XNet/pull/295#issuecomment-7422616872).
+- **Next session** — Implement the contributor workflow, moderate complexity
+  (class D). Ambiguous handoff instructions can compromise independent review.
+  See the December 4 “Earlier checkpoint” in [issue #294](https://github.com/jaharris87/XNet/issues/294)
+  and its [implementation approval](https://github.com/jaharris87/XNet/issues/294#issuecomment-7421041617).
 - **Choice** — A careful Markdown editor with Git, a writable worktree,
-  and access to the PR can do this. Use an available coding model with
-  ordinary effort. The two reported cases give it a focused check.
-- **Assignment** — Implementation context is appropriate. Address the two
-  findings, check both handoff paths, and stop at the pushed review candidate.
+  and access to the fork can do this. Ordinary reasoning effort is a
+  reasonable starting point because the proposal identifies the edits.
+- **Assignment** — Start fresh in another authorized harness. Check which
+  instructions loaded, implement the approved edits, and stop with a
+  recoverable commit and a completed check for the next recipient to verify.
 
 **Paste into the receiving session**
 
-> Continue #295
+> Continue #294
 
 **Independent review handoff**
 

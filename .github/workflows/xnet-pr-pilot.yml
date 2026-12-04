@@ -362,6 +362,8 @@ jobs:
               printf '%s  %s (timers removed)\n' "$(sed '/^Timers Summary:/,+14d' "$diag" | sha256sum | cut -c1-64)" "$diag"
             done
           } | tee "$GITHUB_WORKSPACE/pilot-logs/regression-checksums.log"
+          printf 'files=%s combined_sha256=%s\n' "$(wc -l < "$GITHUB_WORKSPACE/pilot-logs/regression-checksums.log")" \
+            "$(sha256sum < "$GITHUB_WORKSPACE/pilot-logs/regression-checksums.log" | cut -c1-64)"
 
       - name: Build serial library and preprocessor
         shell: bash

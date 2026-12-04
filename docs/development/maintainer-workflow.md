@@ -153,6 +153,15 @@ instead of copying them, and omit empty items:
   approaches and what ruled them out, open questions, who must approve what,
   the first safe next action, and the completion conditions.
 
+For an implementation checkpoint, copy whichever lines are useful:
+
+```markdown
+- **Task and authority** — [issue and approval]; preserve [scientific or interface constraint].
+- **Recoverable work** — [branch] at [pushed SHA]; [worktree state and any local-only work].
+- **Progress and evidence** — [run or comparison] at [revision] showed [result]; [remaining check].
+- **Decisions and next action** — [choice and reason]; [role] will [authorized action] and stop at [decision or result].
+```
+
 If GitHub is unavailable, keep a task-scoped Markdown note on the working
 branch or in an approved shared location, link it from the issue or PR later,
 and say which work exists only locally. Remove a note on the working branch
@@ -193,8 +202,10 @@ A GitHub comment permalink opens the PR discussion. Ask the reviewer to
 leave the PR description and other PR comments unread until they form their
 judgment.
 
-End the handoff there. The maintainer chooses and starts the receiving
-session.
+For substantial work, finish by presenting the maintainer with the
+[next-session profile](#next-session-profile) and the paste-ready prompt.
+The maintainer chooses and starts the receiving session. Trivial tasks and
+routine continuation in the same session need no profile.
 
 **When resuming implementation or other continuation,** start from the issue
 and the root `AGENTS.md`. Work in the intended worktree and confirm that the
@@ -220,6 +231,16 @@ its effect on the next action. Preserve local changes. Ask the responsible
 maintainer when scope, approval, or scientific interpretation is unclear.
 A checkpoint does not renew a scheduler approval or grant another provider
 access. Repeat a check when a change or missing evidence calls for it.
+
+If a session ends unexpectedly or exhausts its quota, use the latest
+checkpoint even if there was no outgoing message. Look for newer commits,
+PR reviews, CI results, and run records. If you can access the original
+worktree, inspect its local commits and staged, unstaged, and untracked
+changes before editing. Check the owner and status of a running job before
+considering a repeat. If the worktree or outputs are inaccessible, record
+what you recovered, what is unknown, and where the evidence ends. Update
+the checkpoint and continue from the last supported state. Ask the owner
+for missing inputs or approval when they affect the next action.
 
 ## Investigation
 
@@ -413,6 +434,31 @@ commit message merged into `main`.
 
 ## Choosing a developer or reviewer
 
+One developer can carry a small change from scoping through self-review.
+For substantial work, split, combine, or revisit the responsibilities below
+when a change of expertise, access, or available time justifies the handoff.
+Independent review still needs fresh context.
+
+| Role | Inputs and useful capabilities | Result and handoff point |
+| --- | --- | --- |
+| Scoping and requirements | Use the reported problem and affected use cases to identify scientific and interface constraints. | Issue with acceptance criteria, exclusions, and questions for the maintainer. Seek a decision if scientific intent is unclear. |
+| Investigation and design | Trace the relevant Fortran, solver, or build paths using the issue, inputs, and prior results. | Recommend the smallest credible change and how to test it. Take consequential scientific or architectural choices to the maintainer. |
+| Preparation, baseline, and tests | Use a named revision and representative inputs to reproduce behavior and design a check that can detect the defect. | Hand off a repeatable baseline and the failing case when practical. Identify the quantities and configurations the check covers. |
+| Core implementation | Apply the approved scope and baseline tests with the Fortran or tooling skills the change requires. | Hand off a recoverable revision with the focused diff, checks run, and known gaps. |
+| Integration and validation | Exercise the candidate in the affected configurations. Use direct run evidence and justified comparisons for numerical claims. | Record results and limits at the tested revision. Complete self-review, push the candidate, and open a draft PR to development before independent review. |
+| Independent adversarial review | Use the neutral brief, pushed draft-PR SHA, diff, and permitted evidence. Choose a reviewer who can challenge the claims for the selected risks. | Record findings or PASS, checks, and limitations under the [review playbook](review-playbook.md). Stop before repair. |
+| Findings adjudication, repair, and revalidation | Trace each recorded finding to its consequence. Assess the evidence and the risk introduced by a repair. | Record dispositions, fixes, replacement SHA, and checks. Route substantive changes for independent re-review when warranted. Escalate scientific disagreements. |
+| Maintainer acceptance and integration | The maintainer weighs acceptance criteria, validation, dispositions, residual risk, and development freshness. | Accept, request changes, or defer. The maintainer owns ordinary feature merges and initiates post-merge closeout. |
+
+One path through an issue:
+
+```text
+Scope → investigate/design ↔ characterize/test → implement ↔ validate
+Validated candidate → self-review → push and open draft PR → independent review
+Findings → disposition → repair and revalidate if needed → re-review when warranted
+Resolved review + final checks → maintainer decision → merge and closeout if accepted
+```
+
 - **Required with any person or tool:** the issue's scope, authorized access
   and actions, evidence appropriate to the risk, separation of independent
   review from implementation, and human maintainer decisions.
@@ -428,6 +474,74 @@ commit message merged into `main`.
 - **Discretionary:** provider, model, effort, and manual or automated
   execution within the constraints above. Delegate to another provider only
   when tooling, data access, and authorization permit it.
+
+For a localized edit with a reproducer, favor a developer who can make the
+change and run that comparison economically. For an unexplained BDF
+residual, deeper numerical reasoning may be worth the extra time or quota
+to distinguish a Jacobian defect from a tolerance or reference problem.
+For a facility run, prioritize authorized hardware access and reliable
+capture of placement, direct status, and outputs.
+
+### Next-session profile
+
+When the maintainer will start the next session for substantial work, put
+this short profile in your closing message. Link the checkpoint for the work
+and evidence. Give the maintainer a recommendation they can override. If you
+suggest a particular model or harness, date and link the observation from
+comparable work in the task record. Weigh known access, quota, cost, and time.
+When evidence or availability is unknown, describe the capabilities needed.
+The maintainer forwards only the prompt or neutral brief to an independent
+reviewer. Keep the profile, its rationale, and the checkpoint out of the
+reviewer's starting context.
+
+```markdown
+- **Next session** — [role · complexity and risk · checkpoint link]
+- **Choice** — [domain/model skills and tool access; suggested model and alternatives if supported]
+- **Effort and rationale** — [effort if selectable; why this choice fits the work and resources]
+- **Assignment** — [context or independence needed; authorized next action and stopping point]
+
+**Paste into the receiving session**
+
+> [continuation prompt or neutral review prompt]
+```
+
+These examples use the implementation handoff on #294 and the subsequent
+review on #295. Both prompts illustrate past assignments.
+
+**Implementation handoff**
+
+- **Next session** — Implement the contributor workflow, moderate complexity
+  (class D). Ambiguous handoff instructions can compromise independent review.
+  See the December 4 “Earlier checkpoint” in [issue #294](https://github.com/jaharris87/XNet/issues/294)
+  and its [implementation approval](https://github.com/jaharris87/XNet/issues/294#issuecomment-7421041617).
+- **Choice** — A careful Markdown editor with Git, a writable worktree,
+  and access to the fork can do this. Ordinary reasoning effort is a
+  reasonable starting point because the proposal identifies the edits.
+- **Assignment** — Start fresh in another authorized harness. Check which
+  instructions loaded, implement the approved edits, and stop with a
+  recoverable commit and a completed check for the next recipient to verify.
+
+**Paste into the receiving session**
+
+> Continue #294
+
+**Independent review handoff**
+
+- **Next session** — Independent requirements/scope re-review, moderate
+  complexity (class D). The risk is exposing earlier verdicts at startup.
+  [Checkpoint](https://github.com/jaharris87/XNet/pull/295#issuecomment-7424302760).
+- **Choice** — If available, Gemini 4 Carbon High in Antigravity performed
+  read-only PR inspection in the
+  [December 4, 2026 review](https://github.com/jaharris87/XNet/pull/295#issuecomment-7422327740).
+  Another model or a human
+  familiar with GitHub review access can trace the same paths. Allow extra
+  reasoning time to check what each recipient can actually see.
+- **Assignment** — Start fresh. Inspect the pushed candidate against the
+  neutral brief. Stop after returning the review record under the playbook.
+
+**Paste into the receiving session** (API-capable reviewer)
+
+> Review candidate `9b27fa7b58be34b7bef9fa88f8f61c21a24e9d56`. Read only the brief with `gh api repos/jaharris87/XNet/issues/comments/7424296277 --jq .body` and follow it. Leave the PR description and other PR comments unread until you form your judgment.
 
 ## Coordinated umbrella work
 

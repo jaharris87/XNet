@@ -169,6 +169,12 @@ Preserve unrelated user changes. Publish only material authorized for that
 repository and recipient; keep private conversations, credentials, account
 data, and restricted inputs out of public records.
 
+When the maintainer will start the next session, give them a short prompt
+they can paste into it. State the recipient's role, link the issue or PR,
+identify the next action and where to stop. For independent review, use the
+playbook's neutral brief and include the pushed candidate SHA. End the
+handoff there so the maintainer can choose and start the receiving harness.
+
 **When resuming,** start from the issue and the root `AGENTS.md`. Work in the
 intended worktree and confirm that the tool loaded that file. If it did not,
 record the tool and version, workspace root, and any relevant setting, then

@@ -333,8 +333,7 @@ jobs:
         shell: bash
         run: |
           make BUILD_NAME=ci-gnu clean 2>&1 | tee xnet-gnu-logs/serial-clean.log
-          # Fixed x86-64 target: -march=native gives each runner CPU model different machine code.
-          make BUILD_NAME=ci-gnu ARCHOPT=-march=x86-64-v3 -j xnet xnse 2>&1 | tee xnet-gnu-logs/serial-build.log
+          make BUILD_NAME=ci-gnu -j xnet xnse 2>&1 | tee xnet-gnu-logs/serial-build.log
           xnet_executable="$GITHUB_WORKSPACE/build/ci-gnu/bin/xnet"
           xnse_executable="$GITHUB_WORKSPACE/build/ci-gnu/bin/xnse"
           test -x "$xnet_executable" && test -x "$xnse_executable"
@@ -353,8 +352,7 @@ jobs:
       - name: Build serial library and preprocessor
         shell: bash
         run: |
-          # build/ci-gnu/config.txt records ARCHOPT through FFLAGS, so reuse needs the same value.
-          make BUILD_NAME=ci-gnu ARCHOPT=-march=x86-64-v3 -j2 libxnet net_setup \
+          make BUILD_NAME=ci-gnu -j2 libxnet net_setup \
             2>&1 | tee xnet-gnu-logs/library-serial-build.log
 
       - name: Run serial library and guide quickstart checks

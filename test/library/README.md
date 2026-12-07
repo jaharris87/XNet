@@ -395,6 +395,13 @@ relative `data_dir` and `helm_table.dat`. For each rank count the runner checks:
 Each rank also checks that an `MPI_Allreduce` on `MPI_COMM_WORLD` succeeds
 after `xnet_finalize`. The reference is the one-rank result from the OFF
 caller when `MPI_REFERENCE` is given, otherwise the one-rank preprocessing run.
+CPU results must equal the reference text. GPU results are not bitwise
+reproducible, so with a GPU archive status records stay exact and the burn and
+NSE values use the [GPU consumer limits](#gpu-consumer):
+temperature and Ye `rtol=1e-7`, neutrino loss `rtol=1e-6`, mass fractions
+`1e-12` absolute plus `rtol=1e-7`; the restart timestep must be finite and
+nonnegative and counters are not compared. The runner prints the largest
+relative differences it found.
 Rank outputs and launcher logs are under `BUILD_DIR/mpi-runs/`. Open MPI needs
 `--oversubscribe` when the rank count exceeds the available cores. Under Slurm,
 set `MPIEXEC=srun` and give each rank a GPU through `MPIEXEC_FLAGS`, for example

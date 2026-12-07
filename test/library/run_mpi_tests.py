@@ -9,6 +9,7 @@ visible, so a nonzero rank that opened a network file would fail.
 from __future__ import annotations
 
 import argparse
+import math
 import shlex
 import shutil
 import subprocess
@@ -70,9 +71,57 @@ def launch(args: argparse.Namespace, executable: Path, ranks: int, root_dir: Pat
     return records
 
 
-def same_results(label: str, records: list[dict], reference: list[str]) -> None:
+# GPU results are not bitwise reproducible: atomic updates and reductions change the
+# summation order. GPU comparisons use the GPU consumer's limits (README, "GPU consumer").
+GPU_RTOL = {"temperature": 1e-7, "ye": 1e-7, "loss": 1e-6, "x": 1e-7}
+GPU_XABS = 1e-12
+largest: dict[str, float] = {}
+
+
+def close(name: str, actual: float, expected: float, absolute: float = 0.0) -> bool:
+    difference = abs(actual - expected)
+    scale = max(abs(actual), abs(expected))
+    # Report relative differences only where the absolute floor does not decide the check.
+    if difference and scale > absolute:
+        largest[name] = max(largest.get(name, 0.0), difference / scale)
+    return math.isfinite(actual) and math.isfinite(expected) and \
+        difference <= absolute + GPU_RTOL[name] * scale
+
+
+def gpu_line_matches(line: str, expected: str) -> bool:
+    """Compare one GPU result record with the GPU consumer's limits."""
+    kind, *fields = line.split()
+    expected_kind, *expected_fields = expected.split()
+    if kind != expected_kind or len(fields) != len(expected_fields):
+        return False
+    if kind == "ZONE":
+        # zone, temperature, Ye, restart timestep, neutrino loss, then five counters.
+        values = [float(value) for value in fields[1:5]]
+        reference = [float(value) for value in expected_fields[1:5]]
+        return (fields[0] == expected_fields[0]
+                and close("temperature", values[0], reference[0])
+                and close("ye", values[1], reference[1])
+                and math.isfinite(values[2]) and values[2] >= 0.0
+                and close("loss", values[3], reference[3]))
+    if kind in ("X", "NSE_X"):
+        offset = 1 if kind == "X" else 0
+        if fields[:offset] != expected_fields[:offset]:
+            return False
+        return all(close("x", float(value), float(reference), GPU_XABS)
+                   for value, reference in zip(fields[offset:], expected_fields[offset:]))
+    # Status records (BURN, NSE, FINALIZE) stay exact.
+    return line == expected
+
+
+def same_results(label: str, records: list[dict], reference: list[str], gpu: bool = False) -> None:
     for rank, record in enumerate(records):
-        if record["results"] != reference:
+        results = record["results"]
+        if gpu:
+            matches = len(results) == len(reference) and all(
+                gpu_line_matches(line, expected) for line, expected in zip(results, reference))
+        else:
+            matches = results == reference
+        if not matches:
             raise RuntimeError(f"{label}: rank {rank} results differ from the reference; see {record['path']}")
 
 
@@ -112,22 +161,23 @@ def main() -> None:
         reference_records = launch(args, args.reference_executable.resolve(strict=True), 1,
                                    reference_dir, empty, 0, 0, work / "reference-off")
         reference = reference_records[0]["results"]
-        same_results("one-rank preprocessing", first, reference)
-        print("PASS one-rank results match the MPI_MODE=OFF library", flush=True)
+        same_results("one-rank preprocessing", first, reference, args.gpu)
+        print("PASS one-rank results match the MPI_MODE=OFF library"
+              + (" within the GPU limits" if args.gpu else ""), flush=True)
 
     for ranks in rank_counts:
         # Every rank sees the same preprocessed files.
         shared = work / f"shared-np{ranks}"
         visible_inputs(shared, network)
         records = launch(args, executable, ranks, shared, shared, 0, 0, work / f"shared-np{ranks}")
-        same_results(f"shared np={ranks}", records, reference)
+        same_results(f"shared np={ranks}", records, reference, args.gpu)
         print(f"PASS np={ranks}: shared files, every rank matches the reference", flush=True)
 
         # Only rank 0 sees the ASCII inputs and EOS table, and every rank asks to preprocess.
         root_only = work / f"root-only-np{ranks}"
         visible_inputs(root_only)
         records = launch(args, executable, ranks, root_only, empty, 1, 0, work / f"root-only-np{ranks}")
-        same_results(f"root-only np={ranks}", records, reference)
+        same_results(f"root-only np={ranks}", records, reference, args.gpu)
         print(f"PASS np={ranks}: all ranks pass iprocess=1, files visible to rank 0 only", flush=True)
 
         # Rank 0 cannot see the network; the other ranks can.
@@ -146,13 +196,17 @@ def main() -> None:
             visible_inputs(case, network)
             records = launch(args, executable, ranks, case, case, 0, 0, case.with_name(case.name + "-out"),
                              fault_rank=fault)
-            same_results(f"gpu-fault np={ranks}", records, reference)
+            same_results(f"gpu-fault np={ranks}", records, reference, args.gpu)
             expected = f"FAULT_INIT {XNET_INVALID} XNet call failed on MPI rank {fault}"
             for rank, record in enumerate(records[:fault]):
                 if record["fault"] != expected:
                     raise RuntimeError(f"gpu-fault np={ranks}: rank {rank} reported {record['fault']!r}")
             print(f"PASS np={ranks}: GPU setup failure on rank {fault} returned on every rank; "
                   f"{records[fault]['fault']}; reinitialization succeeded", flush=True)
+
+    if args.gpu:
+        summary = ", ".join(f"{name} {value:.2e}" for name, value in sorted(largest.items()))
+        print(f"GPU comparisons: largest relative differences: {summary or 'none'}", flush=True)
 
 
 if __name__ == "__main__":

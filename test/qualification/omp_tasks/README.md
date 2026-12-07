@@ -115,7 +115,8 @@ Fortran must not be used for OpenMP-offload builds of XNet. XNet's Make
 configuration selects OpenMP offload only for Cray Fortran.
 
 Cray Fortran 21.0.4 with ROCm 7.0.2 on a Frontier MI250X GCD keeps the
-dependences and orders the cross-section pair correctly. It also blocks the
-host thread while enqueueing a `nowait` target task whose dependence is still
-outstanding, so a missing join can go undetected at run time with that
-compiler (issue 65 records the measurements).
+dependences: `queue` and `queue_taskwait` pass and `queue_no_depend` is
+detected. It also blocks the host thread while enqueueing a `nowait` target
+task whose dependence is still outstanding, so `queue_no_join` is not detected
+at run time with that compiler; the directive inspection covers that edge
+(issue 65 records the measurements).

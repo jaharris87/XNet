@@ -69,15 +69,24 @@ output every target construct must carry `depend(inout:gpu_queue)`; the
 one, the synchronous target updates must match the OpenACC updates with
 `wait(gpu_queue)`, and the taskwaits must match the OpenACC standalone waits
 plus the library-boundary taskwaits. The OpenACC output must contain no OpenMP
-task clauses. Two scratch negative controls must be rejected: macros whose
-async form drops the dependence, and `xnet_integrate.F90` with the wait clause
-removed from one update. This shows the source spelling, not what a compiler
+task clauses. Every routine that reaches a hipBLAS or rocSOLVER call in
+`xnet_linalg.F90`, directly or through other routines in any source file, must
+run `taskwait` first with no `nowait` target construct in between; the
+unbatched `LUDecomp_GPU`, `LUBksub_GPU` and `LinearSolve_GPU` are the only
+exceptions, and their callers in `xnet_linalg.F90` run the `taskwait`. This
+scan reads each routine top to bottom and ignores `If`/`Else` branches. Four
+scratch negative controls must be rejected: macros whose async form drops the
+dependence, `xnet_integrate.F90` with the wait clause removed from one update,
+and `xnet_linalg.F90` with the `taskwait` removed from `LUDecomp` or from
+`LUBksubBatched_GPU`. This shows the source spelling, not what a compiler
 generates.
 
 **Runtime probe.** `task_order_probe.F90` uses the production macros. Each
 generation writes a new tag into mapped input, sends it with an asynchronous
-update, runs a delayed producer loop and a delayed consumer loop, joins, reads
-the output and reuses the arrays. `team` mode creates the tasks inside a host
+update, runs a producer loop that delays before writing each element and a
+consumer loop that reads each element before its delay, joins, reads the
+output and reuses the arrays. A consumer that starts early therefore reads the
+previous generation. `team` mode creates the tasks inside a host
 parallel region so a host-fallback runtime can run them on other threads;
 `direct` mode creates them outside any parallel region, as XNet does in GPU
 builds.

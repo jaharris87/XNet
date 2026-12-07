@@ -9,9 +9,12 @@ Two independent checks are run:
    async(gpu_queue) clauses one for one, synchronous target updates must match the OpenACC
    updates with wait(gpu_queue), and taskwait directives must match the OpenACC standalone
    waits plus the taskwaits written directly before vendor-library calls. The OpenACC output
-   must carry no OpenMP task clauses. Two scratch negative controls must be rejected: macros
-   whose async form drops the dependence, and xnet_integrate.F90 with the wait clause removed
-   from one update.
+   must carry no OpenMP task clauses. Every routine that reaches a vendor-library call in
+   xnet_linalg.F90, directly or through calls, must run a taskwait first with no nowait target
+   construct in between, except the three unbatched *_GPU routines whose callers do it. Four
+   scratch negative controls must be rejected: macros whose async form drops the dependence,
+   xnet_integrate.F90 with the wait clause removed from one update, and xnet_linalg.F90 with
+   the taskwait removed from LUDecomp or from LUBksubBatched_GPU.
 2. Runtime ordering. task_order_probe.F90 is built in several forms and run with and without a
    host team: the production queue form joined by a waiting update (queue), the same joined by
    the standalone queue wait (queue_taskwait), a synchronous reference (sync), and negative
@@ -134,6 +137,86 @@ def queue_counts(omp_texts, acc_texts, explicit_taskwaits):
     return counts, problems
 
 
+def routine_events(text):
+    """Return {routine: [(kind, value, queue_finished)]} for the calls in each routine, in order.
+
+    kind is "vendor" for a hipBLAS/rocBLAS/rocSOLVER/cuBLAS/cuSOLVER/MAGMA call and "call" for
+    any other call. queue_finished is true when a taskwait precedes the call in the routine with
+    no nowait target construct in between. The scan is linear and ignores If/Else branches.
+    """
+    events, stack, finished, pending = {}, [], [], False
+    statements = dict(directive_statements(text, "omp"))
+    for number, line in enumerate(text.splitlines(), 1):
+        code = line.split("!", 1)[0] if not line.lstrip().lower().startswith("!$omp") else ""
+        if re.match(r"\s*end\s*(subroutine|function)\b", code, re.I):
+            stack.pop()
+            finished.pop()
+            continue
+        if pending:  # name on the continuation line of "... function &"
+            pending = False
+            stack.append(re.match(r"\s*&?\s*(\w+)", code).group(1).lower())
+            finished.append(False)
+            events.setdefault(stack[-1], [])
+            continue
+        start = re.match(r"\s*(?:[\w(),*=]+\s+)*(?:subroutine|function)(?:\s+(\w+)|\s*(&)\s*$)", code, re.I)
+        if start and start.group(2):
+            pending = True
+            continue
+        if start:
+            stack.append(start.group(1).lower())
+            finished.append(False)
+            events.setdefault(stack[-1], [])
+            continue
+        if not stack:
+            continue
+        statement = statements.get(number)
+        if statement is not None:
+            if statement == "taskwait":
+                finished[-1] = True
+            elif statement.startswith("target") and "nowait" in statement.split():
+                finished[-1] = False
+            continue
+        vendor = re.match(r"\s*(?:call\s+|\w+\s*=\s*)(?:\w+check\s*\(\s*)?"
+                          r"((?:hipblas|rocblas|rocsolver|cublas|cusolver|magma)[a-z]\w*)", code, re.I)
+        if vendor:
+            events[stack[-1]].append(("vendor", vendor.group(1).lower(), finished[-1]))
+            continue
+        for callee in re.findall(r"\bcall\s+(\w+)", code, re.I):
+            events[stack[-1]].append(("call", callee.lower(), finished[-1]))
+    return events
+
+
+# Public routines that call the library without waiting; their callers must finish the queue.
+# Each is called only from xnet_linalg.F90 wrappers that run the taskwait first.
+UNWAITED_LIBRARY_ROUTINES = {"ludecomp_gpu", "lubksub_gpu", "linearsolve_gpu"}
+
+
+def library_order_problems(omp_texts):
+    """Report routines that reach a vendor-library call while OpenMP target tasks may be outstanding.
+
+    Vendor calls are taken from xnet_linalg.F90 only; calls are followed through every source.
+    """
+    routines = {}
+    for name, text in omp_texts.items():
+        for routine, events in routine_events(text).items():
+            if name != "xnet_linalg.F90":
+                events = [event for event in events if event[0] != "vendor"]
+            routines.setdefault(routine, []).extend((name, *event) for event in events)
+    exposed, changed = {}, True
+    while changed:
+        changed = False
+        for routine, events in routines.items():
+            if routine in exposed:
+                continue
+            for name, kind, value, queue_finished in events:
+                if not queue_finished and (kind == "vendor" or value in exposed):
+                    exposed[routine] = f"{name}: {routine} -> {value}"
+                    changed = True
+                    break
+    return [f"library call without a preceding taskwait: {path}"
+            for routine, path in sorted(exposed.items()) if routine not in UNWAITED_LIBRARY_ROUTINES]
+
+
 def preprocess_tree(args, source_dir, work, tag):
     """Preprocess every source file for OpenMP offload and OpenACC."""
     omp_texts, acc_texts = {}, {}
@@ -152,13 +235,23 @@ def explicit_taskwait_count(source_dir):
                for p in source_dir.glob("*.F90"))
 
 
+def drop_taskwait(text, routine_start):
+    """Remove the first taskwait after routine_start (a scratch negative control)."""
+    start = text.index(routine_start)
+    match = re.compile(r"^\s*!\$omp taskwait\n", re.M).search(text, start)
+    if match is None or "End Subroutine" in text[start:match.start()]:
+        raise SystemExit(f"no taskwait found in {routine_start}")
+    return text[:match.start()] + text[match.end():]
+
+
 def directive_checks(args, work):
-    """Inspect the production directives and reject the two scratch negative controls."""
+    """Inspect the production directives and reject the scratch negative controls."""
     source_dir = ROOT / "source"
     explicit = explicit_taskwait_count(source_dir)
     failures = 0
     omp_texts, acc_texts = preprocess_tree(args, source_dir, work, "production")
     counts, problems = queue_counts(omp_texts, acc_texts, explicit)
+    problems += library_order_problems(omp_texts)
     failures += bool(problems)
     summary = " ".join(f"{k}={v}" for k, v in counts.items()) + f" library_taskwaits={explicit}"
     print(f"DIRECTIVES {'production':12s} {'PASS' if not problems else 'FAIL'} {summary}")
@@ -168,6 +261,7 @@ def directive_checks(args, work):
     # Negative controls on scratch copies of the source tree.
     macros = (source_dir / "xnet_macros.fh").read_text()
     integrate = (source_dir / "xnet_integrate.F90").read_text()
+    linalg = (source_dir / "xnet_linalg.F90").read_text()
     async_line = "#define XASYNC(N)          nowait depend(inout:N)"
     wait_update = re.search(r"!XDIR XUPDATE XWAIT\(gpu_queue\) &", integrate)
     if async_line not in macros or wait_update is None:
@@ -176,6 +270,8 @@ def directive_checks(args, work):
         "no_depend": {"xnet_macros.fh": macros.replace(async_line, "#define XASYNC(N)          nowait")},
         "no_wait": {"xnet_integrate.F90": integrate[:wait_update.start()] + "!XDIR XUPDATE &"
                     + integrate[wait_update.end():]},
+        "no_lu_wait": {"xnet_linalg.F90": drop_taskwait(linalg, "Subroutine LUDecomp(")},
+        "no_bksub_wait": {"xnet_linalg.F90": drop_taskwait(linalg, "Subroutine LUBksubBatched_GPU(")},
     }
     for name, replacements in mutants.items():
         scratch = work / f"scratch-{name}"
@@ -183,7 +279,9 @@ def directive_checks(args, work):
         for path in list(source_dir.glob("*.F90")) + list(source_dir.glob("*.fh")):
             (scratch / path.name).write_text(replacements.get(path.name, path.read_text()))
         omp_texts, acc_texts = preprocess_tree(args, scratch, work, f"mutant-{name}")
-        _, problems = queue_counts(omp_texts, acc_texts, explicit)
+        # Count the scratch tree's own library taskwaits so only the ordering checks can reject it.
+        _, problems = queue_counts(omp_texts, acc_texts, explicit_taskwait_count(scratch))
+        problems += library_order_problems(omp_texts)
         failures += not problems
         state = f"DETECTED ({len(problems)} problems): {problems[0]}" if problems else "NOT DETECTED"
         print(f"DIRECTIVES {name:12s} {state}")

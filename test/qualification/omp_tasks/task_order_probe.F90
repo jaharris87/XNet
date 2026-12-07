@@ -59,7 +59,7 @@ Contains
     Real(dp), Intent(out) :: enqueue_time, join_time
 
     Integer :: g, i, k, nbad
-    Real(dp) :: x, t0, t1, t2
+    Real(dp) :: x, y, t0, t1, t2
 
     stale_generations = 0
     bad_elements = 0
@@ -88,17 +88,19 @@ Contains
         work(i) = input(i)
       EndDo
 
-      ! Consumer: the same delay, then copy work into a distinct output array.
+      ! Consumer: read work first, then the same delay, then store the value read in a distinct
+      ! output array. A consumer that starts before the producer finishes reads the old generation.
       !XDIR XLOOP_OUTER(1) PROBE_CONSUMER &
-      !XDIR XPRIVATE(x) &
+      !XDIR XPRIVATE(x,y) &
       !XDIR XPRESENT(work,output,sink)
       Do i = 1, n
-        x = sink(i)
+        y = work(i)
+        x = 1.0_dp + y*1.0e-6_dp
         Do k = 1, delay
           x = sqrt(x + 1.0_dp)
         EndDo
-        sink(i) = x
-        output(i) = work(i)
+        sink(i) = sink(i) + x
+        output(i) = y
       EndDo
       t1 = omp_get_wtime()
 

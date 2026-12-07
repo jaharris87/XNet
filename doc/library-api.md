@@ -15,11 +15,12 @@ its EOS tables and energy policy, MPI, and accelerator placement.
 | Release XNet | `xnet_finalize` | waits for outstanding calls first; calls again if GPU cleanup reports failure. |
 
 The library uses the dense, MA48 or oneMKL PARDISO solver on CPUs, and the
-dense solver with `MPI_MODE=OFF` on GPUs; the application may use MPI and
-OpenMP itself. CPU builds allow serial calls or one fixed application
-OpenMP team; with `MPI_MODE=ON`, rank 0 reads the network and broadcasts it
-([MPI builds](#cpu-mpi-builds)). GPU builds take serialized host calls with CUDA/cuBLAS or
-HIP/ROCm. One initialized network per process is supported.
+dense solver on GPUs; the application may use MPI and OpenMP itself. CPU
+builds allow serial calls or one fixed application OpenMP team. GPU builds
+take serialized host calls with CUDA/cuBLAS or HIP/ROCm. With `MPI_MODE=ON`,
+CPU or GPU, rank 0 reads the network and broadcasts it
+([MPI builds](#mpi-builds)). One initialized network per process is
+supported.
 
 **Check every returned status.** `xnet_integrator_failure` and
 `xnet_step_limit` mean the batch failed after XNet's own retries: no result
@@ -29,7 +30,7 @@ still stop the process inside XNet; see [status and shutdown](#status-and-shutdo
 **Contents:** [CPU quickstart](#cpu-quickstart) ·
 [Execution models](#choosing-an-execution-model) ·
 [CPU OpenMP](#cpu-openmp-batches) · [CPU sparse solvers](#cpu-sparse-solvers) ·
-[CPU MPI](#cpu-mpi-builds) ·
+[MPI builds](#mpi-builds) ·
 [Mapped GPU batch](#mapped-gpu-batch) ·
 [Inputs and results](#batch-inputs-and-returned-values) ·
 [Status and shutdown](#status-and-shutdown) · [Controls](#controls-in-the-library) ·
@@ -195,7 +196,7 @@ network uses are read later by the usual readers. With `MPI_MODE=OFF`, every
 rank reads every file and XNet does not coordinate preprocessing across
 ranks: preprocess once before other ranks initialize, or give each rank its
 own directory. With `MPI_MODE=ON`, rank 0 does both; see
-[MPI builds](#cpu-mpi-builds).
+[MPI builds](#mpi-builds).
 
 ### Compiling and linking an application
 
@@ -229,7 +230,7 @@ underlying EOS objects and dependencies.
 | --- | --- |
 | [CPU, `OPENMP_MODE=OFF`](#cpu-quickstart) | Serialize all XNet calls. The application may use OpenMP elsewhere. |
 | [CPU, `OPENMP_MODE=ON`](#cpu-openmp-batches) | Each thread of one fixed application team calls XNet for its own batch. Configure the team before initialization. |
-| [CPU, `MPI_MODE=ON`](#cpu-mpi-builds) | Every rank initializes and finalizes together; burns and NSE queries stay rank-local. Combines with either CPU OpenMP mode. |
+| [`MPI_MODE=ON`](#mpi-builds) | Every rank initializes and finalizes together; burns and NSE queries stay rank-local. Combines with either CPU OpenMP mode and with GPU builds. |
 | [GPU, `OPENMP_MODE=OFF`](#mapped-gpu-batch) | Serialize host calls on the selected device. Pass host arrays, or arrays the application has already mapped to the device. |
 
 Initialize and finalize with no calls in flight. In every model the
@@ -409,13 +410,17 @@ PARDISO with more than one XNet OpenMP thread is not qualified
 ([#193](https://github.com/jaharris87/XNet/issues/193)); use one thread or
 `OPENMP_MODE=OFF` with `PARDISO_MKL`.
 
-## CPU MPI builds
+## MPI builds
 
 With `MPI_MODE=ON`, rank 0 checks, optionally preprocesses, and reads the
 network files and the Starkiller EOS table, then broadcasts them; the other
-ranks open no network files. Build with the MPI compiler wrapper selected by
-`FC_MPI` and `LDR_MPI` (for GNU, `mpifort`); `xnet-config.mk` then exports
-that wrapper as `XNET_FC` and `XNET_LDR`:
+ranks open no network files. CPU and GPU builds use the same initialization
+sequence; a GPU build copies the broadcast data to each rank's own device
+after the broadcasts. Build with the MPI compiler wrapper selected by
+`FC_MPI` and `LDR_MPI` (for GNU, `mpifort`; the Cray `ftn` wrapper on HPE Cray
+systems); `xnet-config.mk` then exports that wrapper as `XNET_FC` and
+`XNET_LDR`. For a GPU build, add `MPI_MODE=ON` to the
+[GPU build command](#gpu-builds-and-resources). A CPU build is:
 
 ```sh
 make BUILD_NAME=library-mpi MPI_MODE=ON OPENMP_MODE=OFF GPU_MODE=OFF \
@@ -440,6 +445,18 @@ The application owns MPI:
   failures depend only on the controls and on local lifecycle and OpenMP
   state, so ranks that call together with the same controls return the same
   status.
+- In a GPU build each rank selects its own device, as in a serial GPU build
+  ([device and stream selection](#device-and-stream-selection)); several
+  ranks may share one device. GPU setup can fail on one rank only, for
+  example for an invalid `gpu_context`. Initialization then fails on every
+  rank with the same status. A failing rank keeps its own message; the other
+  ranks report `XNet call failed on MPI rank N` for the lowest failing rank
+  and release their GPU resources. A device mismatch found by `xnet_finalize` is reported
+  on every rank in the same way, and no rank releases the network.
+- GPU cleanup in `xnet_finalize` is rank-local. If it fails on one rank, that
+  rank retries `xnet_finalize` alone, as in a serial build
+  ([status and shutdown](#status-and-shutdown)). Initialize again only after
+  `xnet_finalize` has succeeded on every rank.
 - `xnet_burn_batch` and `xnet_nse_composition` make no MPI calls and need no
   coordination between ranks.
 - An error that stops the process inside XNet (see
@@ -746,11 +763,12 @@ caller's host mirrors are not updated.
 
 ## GPU builds and resources
 
-GPU library builds require `MATRIX_SOLVER=dense`, `MPI_MODE=OFF`,
+GPU library builds require `MATRIX_SOLVER=dense`,
 `OPENMP_MODE=OFF`, and either CUDA with `GPU_LAPACK_VER=CUBLAS` or HIP with
 `GPU_LAPACK_VER=ROCM`, with exactly one of `OPENACC_MODE` and `OPENMP_OL_MODE`
-on. Make rejects other library selections, including MAGMA. The CPU OpenMP
-stack setting above does not apply to GPU builds.
+on. `MPI_MODE` may be `ON` or `OFF` ([MPI builds](#mpi-builds)). Make
+rejects other library selections, including MAGMA. The CPU OpenMP stack
+setting above does not apply to GPU builds.
 
 On Perlmutter with the NVIDIA programming environment, an OpenACC build is:
 

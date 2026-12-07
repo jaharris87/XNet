@@ -93,16 +93,18 @@ is current for v9.0.1.
 ## Changes after v9.0.1
 
 - **MPI library builds**
-  ([#256](https://github.com/jaharris87/XNet/issues/256)). CPU `make libxnet`
-  accepts `MPI_MODE=ON`. Rank 0 then checks, optionally preprocesses and
+  ([#256](https://github.com/jaharris87/XNet/issues/256)). CPU and GPU
+  `make libxnet` accept `MPI_MODE=ON`. Rank 0 then checks, optionally preprocesses and
   reads the network and Starkiller EOS table and broadcasts them, so other
   ranks no longer open these files. `xnet_initialize` and `xnet_finalize`
   become collective over `MPI_COMM_WORLD` and must be called on every rank
   together; the application initializes and finalizes MPI, and XNet leaves it
   initialized. Burns and NSE queries remain rank-local. Callers that run
   rank-0 preprocessing between barriers must call initialization on every
-  rank instead; see [CPU MPI builds](library-api.md#cpu-mpi-builds).
-  `MPI_MODE=OFF` libraries are unchanged.
+  rank instead. In GPU builds each rank selects its own device, and a GPU
+  setup failure on one rank fails initialization on every rank; see
+  [MPI builds](library-api.md#mpi-builds). `MPI_MODE=OFF` libraries are
+  unchanged.
 
 ## Coupling an application
 
@@ -203,9 +205,9 @@ requirement.
   [#257](https://github.com/jaharris87/XNet/issues/257)), with `MPI_MODE=OFF`
   or, after v9.0.1, `MPI_MODE=ON`
   ([#256](https://github.com/jaharris87/XNet/issues/256)); GPU library builds
-  use the dense solver with `MPI_MODE=OFF`. It does not support incident-neutrino
-  histories. Concurrent GPU host calls and general multi-GPU use are
-  neither supported nor checked.
+  use the dense solver, with `MPI_MODE=OFF` or, after v9.0.1, `MPI_MODE=ON`.
+  It does not support incident-neutrino histories. Concurrent GPU host calls
+  and more than one device per process are neither supported nor checked.
 - OpenMP-target GPU builds require `OPENMP_MODE=OFF`, also for standalone
   programs.
 - The shared COMMON-block `EOS=HELMHOLTZ` provider requires

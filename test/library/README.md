@@ -386,13 +386,19 @@ relative `data_dir` and `helm_table.dat`. For each rank count the runner checks:
   only to rank 0: initialization succeeds on every rank and the results equal
   the reference, so no other rank opened or preprocessed a file;
 - no network visible to rank 0: every rank returns the same status and
-  message, within the runner's 120 s timeout.
+  message, within the runner's 120 s timeout;
+- with a GPU archive and more than one rank, the last rank passes an invalid
+  `gpu_context%device`: every rank returns `xnet_invalid`, the other ranks
+  report `XNet call failed on MPI rank N`, and a following normal
+  initialization succeeds on every rank with results equal to the reference.
 
 Each rank also checks that an `MPI_Allreduce` on `MPI_COMM_WORLD` succeeds
 after `xnet_finalize`. The reference is the one-rank result from the OFF
 caller when `MPI_REFERENCE` is given, otherwise the one-rank preprocessing run.
 Rank outputs and launcher logs are under `BUILD_DIR/mpi-runs/`. Open MPI needs
-`--oversubscribe` when the rank count exceeds the available cores.
+`--oversubscribe` when the rank count exceeds the available cores. Under Slurm,
+set `MPIEXEC=srun` and give each rank a GPU through `MPIEXEC_FLAGS`, for example
+`MPIEXEC_FLAGS='--gpus-per-task=1'`.
 
 ## GPU consumer
 

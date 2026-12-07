@@ -621,6 +621,9 @@ Contains
     Integer :: j, k, izb, izone, nzmask
     Integer :: nr1, nr2, nr3, nr4
     Logical, Pointer :: mask(:)
+#if defined(XNET_OMP_OL_TASKS)
+    Integer :: csect_dep ! Dependence locator only; never read or written
+#endif
 
     If ( present(mask_in) ) Then
       mask => mask_in
@@ -694,6 +697,15 @@ Contains
     ! If there are any neutrino-nucleus reactions, calculate their rates
     If ( nnnu > 0 ) Call nnu_rate(nnnu,tt,rnnu,mask_in = mask_in)
 
+    ! With the experimental OpenMP target-task build, the exponent loop below and
+    ! the cross-section loop that reads h* and dh*dt9 are sibling target tasks
+    ! ordered by csect_dep. All earlier target work in this routine and its
+    ! callees is synchronous. The taskgroup completes both tasks before the host
+    ! diagnostic copy, the exit-data release of mask, t09, dt09 and ene, and the
+    ! return; those locals and csect_dep stay in scope until then. The disabled
+    ! use_blas alternative is not ordered by csect_dep.
+    !XTASKDIR taskgroup
+
     ! Calculate the REACLIB exponent polynomials and derivatives, adding screening terms
     If ( use_blas ) Then
       If ( nzmask >= dgemm_nzbatch ) Then
@@ -725,7 +737,7 @@ Contains
         EndDo
       EndIf
     Else
-      !XDIR XLOOP_OUTER(1) XASYNC(gpu_queue) &
+      !XDIR XLOOP_OUTER(1) XASYNC(gpu_queue) XNOWAIT_OUT(csect_dep) &
       !XDIR XPRESENT(rc1,rc2,rc3,rc4) &
       !XDIR XPRESENT(h1,h2,h3,h4,dh1dt9,dh2dt9,dh3dt9,dh4dt9) &
       !XDIR XPRESENT(mask,t09,dt09)
@@ -784,7 +796,7 @@ Contains
     EndIf
 
     ! Calculate cross sections
-    !XDIR XLOOP_OUTER(1) XASYNC(gpu_queue) &
+    !XDIR XLOOP_OUTER(1) XASYNC(gpu_queue) XNOWAIT_IN(csect_dep) &
     !XDIR XPRESENT(n1i,n2i,n3i,n4i,iwk1,iwk2,iwk3,iwk4,irev1,irev2,irev3,irev4) &
     !XDIR XPRESENT(h1,h2,h3,h4,dh1dt9,dh2dt9,dh3dt9,dh4dt9) &
     !XDIR XPRESENT(csect1,csect2,csect3,csect4) &
@@ -946,6 +958,7 @@ Contains
         ktot(5,izb) = ktot(5,izb) + 1
       EndIf
     EndDo
+    !XTASKDIR end taskgroup
 
     If ( idiag >= 6 ) Then
       !XDIR XUPDATE XWAIT(gpu_queue) &

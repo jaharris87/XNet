@@ -71,3 +71,20 @@
 #define XWAIT(N)
 #define XATOMIC            atomic
 #endif
+
+! Experimental OpenMP target tasks for the REACLIB loop pair in cross_sect
+! (issue 65); see doc/development/build-and-test.md. Without the opt-in, the
+! task sentinel leaves a comment and the nowait/depend clauses are empty.
+! cpp expands macro names in Fortran comments, so they are not named here.
+#if defined(XNET_OMP_OL_TASKS)
+#if !defined(XNET_OMP_OL)
+#error "XNET_OMP_OL_TASKS requires OpenMP target offload (XNET_OMP_OL)"
+#endif
+#define XTASKDIR           $omp
+#define XNOWAIT_OUT(T)     nowait depend(out:T)
+#define XNOWAIT_IN(T)      nowait depend(in:T)
+#else
+#define XTASKDIR
+#define XNOWAIT_OUT(T)
+#define XNOWAIT_IN(T)
+#endif

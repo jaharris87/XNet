@@ -104,6 +104,21 @@ record; it does not scan intervening step records. The ASCII reader follows
 the fixed widths in `xnet_output`, handles any selected species count, and
 exposes the two iteration counters as `I` and `t` in the structured data.
 
+## Standalone neutrino rates
+
+`test_standalone_neutrinos.py` generates a six-nucleus network and incident
+neutrino histories, then runs the standalone executable with preprocessing
+enabled. It compares the diagnostic rates for types 7–10 with analytic
+flux-times-cross-section values. It also checks zero and omitted channels,
+interpolation through activation and deactivation, invalid enabled histories,
+the weak-rate gate, reuse of a worker lane, and finite-difference checks of
+the self-heating temperature derivative. Run it with both an optimized build
+and a build that traps invalid floating-point operations:
+
+```bash
+python3 -m pytest test/regression/test_standalone_neutrinos.py --xnet-executable=/path/to/xnet
+```
+
 ## Comparison policy and reference status
 
 The historical script deletes the `Timers Summary:` heading plus the next 14

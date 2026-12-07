@@ -822,13 +822,17 @@ Contains
               csect1(k,izb) = rpf1 * rnnu(innu(k),1,izb)
             ElseIf ( iwk1(k) == 8 ) Then ! Electron anti-neutrino capture
               csect1(k,izb) = rpf1 * rnnu(innu(k),2,izb)
+            ElseIf ( iwk1(k) == 9 ) Then ! Electron and heavy-lepton neutrino neutral current
+              csect1(k,izb) = rpf1 * (rnnu(innu(k),1,izb) + rnnu(innu(k),3,izb))
+            ElseIf ( iwk1(k) == 10 ) Then ! Electron and heavy-lepton antineutrino neutral current
+              csect1(k,izb) = rpf1 * (rnnu(innu(k),2,izb) + rnnu(innu(k),4,izb))
             Else
               csect1(k,izb) = rpf1 * safe_exp(h1(k,izb))
             EndIf
             If ( iheat > 0 ) Then
               If ( iwk1(k) == 2 .or. iwk1(k) == 3 ) Then ! FFN reaction
                 dcsect1dt9(k,izb) = csect1(k,izb)*dlnrffndt9(iffn(k),izb)
-              ElseIf ( iwk1(k) == 7 .or. iwk1(k) == 8 ) Then ! NNU reaction
+              ElseIf ( iwk1(k) >= 7 .and. iwk1(k) <= 10 ) Then ! Incident spectra do not depend on matter T9
                 dcsect1dt9(k,izb) = csect1(k,izb)*dlnrpf1dt9
               Else
                 dcsect1dt9(k,izb) = csect1(k,izb)*(dh1dt9(k,izb)+dlnrpf1dt9)

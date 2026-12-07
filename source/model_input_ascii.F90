@@ -31,9 +31,10 @@ Contains
     ! followed by up to nhmx whitespace-delimited history lines:
     !   th(n)  t9h(n)  rhoh(n)  [yeh(n)  [fluxcms(n,1:nnuspec)  [tmevnu(n,1:nnuspec)]]]
     !-----------------------------------------------------------------------------------------------
+    Use, Intrinsic :: ieee_arithmetic, Only: ieee_is_finite
     Use, Intrinsic :: iso_fortran_env, Only: iostat_end
     Use xnet_conditions, Only: nhmx, nh, tstart, tstop, tdelstart, th, t9h, rhoh, yeh
-    Use xnet_controls, Only: idiag, lun_diag, lun_th, nzone, szbatch, nzbatchmx, lzactive
+    Use xnet_controls, Only: idiag, ineutrino, lun_diag, lun_th, nzone, szbatch, nzbatchmx, lzactive
     Use xnet_nnu, Only: nnuspec, fluxcms, tmevnu
     Use xnet_types, Only: dp
     Use xnet_util, Only: replace_tabs, readnext, xnet_terminate
@@ -52,7 +53,10 @@ Contains
     ! Local variables
     Integer, Parameter :: max_line_length = 1024
     Character(max_line_length) :: line
+    Character(80) :: location
+    Character(11) :: quantity
     Integer :: pos, i, n, izb, izone
+    Logical :: invalid_flux
     Logical, Pointer :: mask(:)
 
     If ( present(mask_in) ) Then
@@ -103,17 +107,38 @@ Contains
 
           ! Optional column 4: electron fraction Ye
           Call readnext(line,pos,yeh(n,izb))
-          If ( pos == 0 ) Cycle
 
           ! Optional trailing columns: neutrino fluxes and temperatures for each neutrino species
+          If ( ineutrino == 0 ) Cycle
+          fluxcms(n,:,izb) = 0.0_dp
+          tmevnu(n,:,izb) = 0.0_dp
           Do i = 1, nnuspec
+            If ( pos == 0 ) Exit
             Call readnext(line,pos,fluxcms(n,i,izb))
-            If ( pos == 0 ) Exit
           EndDo
-          If ( pos == 0 ) Cycle
           Do i = 1, nnuspec
-            Call readnext(line,pos,tmevnu(n,i,izb))
             If ( pos == 0 ) Exit
+            Call readnext(line,pos,tmevnu(n,i,izb))
+          EndDo
+
+          Do i = 1, nnuspec
+            ! Check finiteness before comparisons so trapping builds can report invalid input.
+            invalid_flux = .true.
+            If ( ieee_is_finite(fluxcms(n,i,izb)) ) invalid_flux = fluxcms(n,i,izb) < 0.0_dp
+            If ( .not. ieee_is_finite(tmevnu(n,i,izb)) ) Then
+              tmevnu(n,i,izb) = 0.0_dp
+            ElseIf ( tmevnu(n,i,izb) < 0.0_dp ) Then
+              tmevnu(n,i,izb) = 0.0_dp
+            EndIf
+            If ( invalid_flux ) Then
+              quantity = 'flux'
+            ElseIf ( fluxcms(n,i,izb) > 0.0_dp .and. tmevnu(n,i,izb) == 0.0_dp ) Then
+              quantity = 'temperature'
+            Else
+              Cycle
+            EndIf
+            Write(location,"(a,i0,a,i0,a,i0)") ' zone ',izone,', history row ',n,', channel ',i
+            Call xnet_terminate('Invalid neutrino '//trim(quantity)//' in '//trim(thermo_file(izone))//trim(location))
           EndDo
         EndDo
         nh(izb) = n - 1

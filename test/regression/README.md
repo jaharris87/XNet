@@ -111,8 +111,9 @@ neutrino histories, then runs the standalone executable with preprocessing
 enabled. It compares the diagnostic rates for types 7–10 with analytic
 flux-times-cross-section values. It also checks zero and omitted channels,
 interpolation through activation and deactivation, invalid enabled histories,
-the weak-rate gate, reuse of a worker lane, and finite-difference checks of
-the self-heating temperature derivative. Run it with both an optimized build
+the weak-rate gate, partial omission on a reused worker lane, and the
+self-heating temperature derivative inside and outside the partition-function
+grid using finite differences. Run it with both an optimized build
 and a build that traps invalid floating-point operations:
 
 ```bash

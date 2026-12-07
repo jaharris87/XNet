@@ -73,6 +73,7 @@ def run_case(work, executable, timeout, histories, *, enabled=1, weak=1,
         "&xnet_controls", "data_dir = 'input',", f"nzone = {len(histories)},",
         "nzbatchmx = 1,", "iprocess = 1,", "idiag = 6,", "iscrn = 0,",
         f"ineutrino = {enabled},", f"iweak0 = {weak},", f"iheat = {heat},",
+        "t9nse = 20,",
     ]
     # The first rate evaluation is at the trajectory start time.
     dt = 2**-13
@@ -206,9 +207,14 @@ def test_neutrino_history_interpolation(tmp_path, xnet_executable, xnet_timeout,
     ("1e40 0 0 0 -4", "temperature", 1),
     ("1e40 0 0 0 NaN", "temperature", 1),
     ("1e40 0 0 0 Inf", "temperature", 1),
+    ("1e40 0 0 0 bad", "temperature", 1),
+    ("0 2e40 0 0 4 4.0D+", "temperature", 2),
+    ("1e40 0 0 0 /", "temperature", 1),
     ("-1", "flux", 1),
     ("0 0 NaN", "flux", 3),
     ("0 0 0 Inf", "flux", 4),
+    ("0 bad", "flux", 2),
+    ("0 0 1*", "flux", 3),
 ])
 def test_invalid_neutrino_history(tmp_path, xnet_executable, xnet_timeout, fields, quantity, channel):
     work = tmp_path / "run"
@@ -219,26 +225,40 @@ def test_invalid_neutrino_history(tmp_path, xnet_executable, xnet_timeout, field
     assert expected in result.stdout + result.stderr
 
 
+def test_omitted_temperature_on_reused_lane(tmp_path, xnet_executable, xnet_timeout):
+    histories = [[(0, SPECTRUM)], [(0, "0 2e40 0 0")]]
+    result = run_case(tmp_path / "run", xnet_executable, xnet_timeout, histories, reuse_lane=True)
+    assert result.returncode > 0
+    expected = "Invalid neutrino temperature in trajectory2 zone 2, history row 1, channel 2"
+    assert expected in result.stdout + result.stderr
+
+
 def test_disabled_neutrino_history_skips_validation(tmp_path, xnet_executable, xnet_timeout):
     work = tmp_path / "run"
-    result = run_case(work, xnet_executable, xnet_timeout, [[(0, "1e40 0 0 0 NaN")]], enabled=0)
+    result = run_case(work, xnet_executable, xnet_timeout, [[(0, "1e40 0 0 0 bad")]], enabled=0)
     check_rates(read_rates(work, result)[1], ZERO, ZERO)
 
 
-def test_neutrino_matter_temperature_derivative(tmp_path, xnet_executable, xnet_timeout):
-    t9, delta = 1.2, 1e-4
+@pytest.mark.parametrize("t9", [0.08, 1.2, 10.2])
+def test_neutrino_matter_temperature_derivative(tmp_path, xnet_executable, xnet_timeout, t9):
+    delta = 1e-4
     history = [[(0.001, SPECTRUM), (0.003, SPECTRUM)]]
     samples = []
     for i, temperature in enumerate((t9 - delta, t9, t9 + delta)):
         work = tmp_path / f"sample{i}"
         result = run_case(work, xnet_executable, xnet_timeout, history, heat=1, t9=temperature)
         rates = read_rates(work, result)[1]
-        check_rates(rates, FLUX, TEMPERATURE, reverse_factor=2**temperature)
+        # The fixture approximates 2**T9 on its [0.1, 10] partition grid.
+        # At a clamped endpoint use the tabulated endpoint value directly.
+        check_rates(rates, FLUX, TEMPERATURE, reverse_factor=2**min(10, max(0.1, temperature)))
         samples.append(rates)
 
     low, center, high = samples
     derivative = center[3]
     assert derivative is not None
     finite_difference = tuple((b - a) / (2 * delta) for a, b in zip(low[2], high[2]))
-    assert finite_difference[2] > 0
+    if 0.1 < t9 < 10:
+        assert finite_difference[2] > 0
+    else:
+        assert finite_difference[2] == 0
     check_values(derivative, finite_difference, rel=2e-9)

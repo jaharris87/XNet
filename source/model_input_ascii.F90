@@ -53,9 +53,7 @@ Contains
     ! Local variables
     Integer, Parameter :: max_line_length = 1024
     Character(max_line_length) :: line
-    Character(80) :: location
-    Character(11) :: quantity
-    Integer :: pos, i, n, izb, izone
+    Integer :: pos, i, n, izb, izone, field_status
     Logical :: invalid_flux
     Logical, Pointer :: mask(:)
 
@@ -114,11 +112,13 @@ Contains
           tmevnu(n,:,izb) = 0.0_dp
           Do i = 1, nnuspec
             If ( pos == 0 ) Exit
-            Call readnext(line,pos,fluxcms(n,i,izb))
+            Call readnext(line,pos,fluxcms(n,i,izb),status=field_status)
+            If ( field_status /= 0 ) Call invalid_neutrino_field('flux',i)
           EndDo
           Do i = 1, nnuspec
             If ( pos == 0 ) Exit
-            Call readnext(line,pos,tmevnu(n,i,izb))
+            Call readnext(line,pos,tmevnu(n,i,izb),status=field_status)
+            If ( field_status /= 0 ) Call invalid_neutrino_field('temperature',i)
           EndDo
 
           Do i = 1, nnuspec
@@ -131,14 +131,10 @@ Contains
               tmevnu(n,i,izb) = 0.0_dp
             EndIf
             If ( invalid_flux ) Then
-              quantity = 'flux'
+              Call invalid_neutrino_field('flux',i)
             ElseIf ( fluxcms(n,i,izb) > 0.0_dp .and. tmevnu(n,i,izb) == 0.0_dp ) Then
-              quantity = 'temperature'
-            Else
-              Cycle
+              Call invalid_neutrino_field('temperature',i)
             EndIf
-            Write(location,"(a,i0,a,i0,a,i0)") ' zone ',izone,', history row ',n,', channel ',i
-            Call xnet_terminate('Invalid neutrino '//trim(quantity)//' in '//trim(thermo_file(izone))//trim(location))
           EndDo
         EndDo
         nh(izb) = n - 1
@@ -156,6 +152,19 @@ Contains
     EndDo
 
     Return
+
+  Contains
+
+    Subroutine invalid_neutrino_field(quantity,channel)
+      Implicit None
+      Character(*), Intent(in) :: quantity
+      Integer, Intent(in) :: channel
+      Character(80) :: location
+
+      Write(location,"(a,i0,a,i0,a,i0)") ' zone ',izone,', history row ',n,', channel ',channel
+      Call xnet_terminate('Invalid neutrino '//quantity//' in '//trim(thermo_file(izone))//trim(location))
+      Return
+    End Subroutine invalid_neutrino_field
   End Subroutine read_thermo_file
 
   Subroutine load_initial_abundances(inab_file,abund_desc,ierr,mask_in)

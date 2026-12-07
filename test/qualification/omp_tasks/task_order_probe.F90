@@ -1,18 +1,17 @@
 !***************************************************************************************************
-! Ordering probe for the OpenMP target tasks used by cross_sect (issue 65).
+! Ordering probe for the XNet async-queue directive macros in OpenMP offload builds (issue 65).
 !
-! A producer target loop is delayed by a fixed amount of arithmetic and then copies a host-written,
-! generation-tagged input into a work array. A consumer target loop copies the work array into a
-! separate output array. The host reads the output immediately after the join and then overwrites
-! the input for the next generation. By default the two loops use the same macros, clauses and
-! taskgroup as cross_sect. Preprocessor variants:
-!   PROBE_SYNC           no nowait, depend or taskgroup (the previous synchronous spelling);
-!   PROBE_SYNC_CONSUMER  consumer keeps depend(in) but not nowait, and there is no taskgroup;
-!   PROBE_NO_DEPEND      consumer loses its depend clause (negative control);
-!   PROBE_NO_JOIN        no taskgroup (negative control for the nowait consumer);
-!   PROBE_SPLIT_TARGET   each loop is a standalone target construct around teams distribute. This
-!                        is not the production spelling; it checks the probe on a compiler that
-!                        loses dependence clauses on combined target constructs.
+! Each generation follows the pattern used throughout XNet: the host writes a generation-tagged
+! input and sends it with an asynchronous update; a producer target loop is delayed by a fixed
+! amount of arithmetic and then copies the input into a work array; a consumer target loop, also
+! delayed, copies the work array into an output array; and the host joins the queue and reads the
+! output. All asynchronous constructs use the production macros on one queue variable.
+! Preprocessor variants:
+!   (default)        join with a synchronous update that waits on the queue;
+!   PROBE_TASKWAIT   join with the standalone queue wait, then a plain update;
+!   PROBE_SYNC       no asynchronous clauses at all (reference);
+!   PROBE_NO_DEPEND  negative control: the consumer is deferred without a dependence on the queue;
+!   PROBE_NO_JOIN    negative control: plain update with no wait on the queue.
 !
 ! Usage: task_order_probe {team|direct} [delay_iterations [generations]]
 !   team   runs the generations inside a host parallel region (one thread creates the tasks), so a
@@ -25,31 +24,29 @@
 #error "task_order_probe requires OpenMP target offload macros"
 #endif
 
-! Producer and consumer clauses and whether a taskgroup joins them.
 #if defined(PROBE_SYNC)
-#define PROBE_OUT
-#define PROBE_IN
-#elif defined(PROBE_SYNC_CONSUMER) && defined(PROBE_NO_DEPEND)
-#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
-#define PROBE_IN
-#elif defined(PROBE_SYNC_CONSUMER)
-#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
-#define PROBE_IN           depend(in:probe_dep)
+#define PROBE_ASYNC
+#define PROBE_CONSUMER
+#define PROBE_JOIN
 #elif defined(PROBE_NO_DEPEND)
-#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
-#define PROBE_IN           nowait
+#define PROBE_ASYNC        XASYNC(probe_queue)
+#define PROBE_CONSUMER     nowait
+#define PROBE_JOIN         XWAIT(probe_queue)
+#elif defined(PROBE_NO_JOIN) || defined(PROBE_TASKWAIT)
+#define PROBE_ASYNC        XASYNC(probe_queue)
+#define PROBE_CONSUMER     XASYNC(probe_queue)
+#define PROBE_JOIN
 #else
-#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
-#define PROBE_IN           XNOWAIT_IN(probe_dep)
-#endif
-#if !defined(PROBE_SYNC) && !defined(PROBE_SYNC_CONSUMER) && !defined(PROBE_NO_JOIN)
-#define PROBE_GROUP
+#define PROBE_ASYNC        XASYNC(probe_queue)
+#define PROBE_CONSUMER     XASYNC(probe_queue)
+#define PROBE_JOIN         XWAIT(probe_queue)
 #endif
 
 Module task_order_probe_kernels
   Implicit None
   Integer, Parameter :: dp = Kind(1.0d0)
   Integer, Parameter :: n = 4096
+  Integer :: probe_queue = 1 ! Queue variable, as gpu_queue in xnet_controls
 
 Contains
 
@@ -63,7 +60,6 @@ Contains
 
     Integer :: g, i, k, nbad
     Real(dp) :: x, t0, t1, t2
-    Integer :: probe_dep ! Dependence locator only; never read or written
 
     stale_generations = 0
     bad_elements = 0
@@ -73,25 +69,16 @@ Contains
 
     Do g = 1, ngen
 
-      ! The host writes the next generation into mapped input, reusing the previous workspace.
+      ! The host writes the next generation; the previous join finished every read of input.
       input = Real(g,dp)
-      !XDIR XUPDATE &
+      t0 = omp_get_wtime()
+      !XDIR XUPDATE PROBE_ASYNC &
       !XDIR XDEVICE(input)
 
-      t0 = omp_get_wtime()
-#if defined(PROBE_GROUP)
-      !XTASKDIR taskgroup
-#endif
-
       ! Producer: fixed arithmetic delay, then publish the generation in work.
-#if defined(PROBE_SPLIT_TARGET)
-      !$omp target PROBE_OUT
-      !$omp teams distribute private(x)
-#else
-      !XDIR XLOOP_OUTER(1) PROBE_OUT &
+      !XDIR XLOOP_OUTER(1) PROBE_ASYNC &
       !XDIR XPRIVATE(x) &
       !XDIR XPRESENT(input,work,sink)
-#endif
       Do i = 1, n
         x = 1.0_dp + Real(i,dp)*1.0e-6_dp
         Do k = 1, delay
@@ -100,36 +87,28 @@ Contains
         sink(i) = x
         work(i) = input(i)
       EndDo
-#if defined(PROBE_SPLIT_TARGET)
-      !$omp end teams distribute
-      !$omp end target
-#endif
 
-      ! Consumer: copy work into a distinct output array.
-#if defined(PROBE_SPLIT_TARGET)
-      !$omp target PROBE_IN
-      !$omp teams distribute
-#else
-      !XDIR XLOOP_OUTER(1) PROBE_IN &
-      !XDIR XPRESENT(work,output)
-#endif
+      ! Consumer: the same delay, then copy work into a distinct output array.
+      !XDIR XLOOP_OUTER(1) PROBE_CONSUMER &
+      !XDIR XPRIVATE(x) &
+      !XDIR XPRESENT(work,output,sink)
       Do i = 1, n
+        x = sink(i)
+        Do k = 1, delay
+          x = sqrt(x + 1.0_dp)
+        EndDo
+        sink(i) = x
         output(i) = work(i)
       EndDo
-#if defined(PROBE_SPLIT_TARGET)
-      !$omp end teams distribute
-      !$omp end target
-#endif
-
       t1 = omp_get_wtime()
-#if defined(PROBE_GROUP)
-      !XTASKDIR end taskgroup
-#endif
-      t2 = omp_get_wtime()
 
-      ! Read the result immediately after the join.
-      !XDIR XUPDATE &
+      ! Join and read the result.
+#if defined(PROBE_TASKWAIT)
+      !XDIR XWAIT_QUEUE(probe_queue)
+#endif
+      !XDIR XUPDATE PROBE_JOIN &
       !XDIR XHOST(output)
+      t2 = omp_get_wtime()
       nbad = Count(output /= Real(g,dp))
       If ( nbad > 0 ) Then
         stale_generations = stale_generations + 1
@@ -138,10 +117,10 @@ Contains
       EndIf
       enqueue_time = enqueue_time + (t1 - t0)
       join_time = join_time + (t2 - t0)
-    EndDo
 
-    ! Finish any outstanding tasks of the no-join control before the arrays are released.
-    !XTASKDIR taskwait
+      ! Keep the controls from carrying unfinished work into the next generation.
+      !XDIR XWAIT_QUEUE(probe_queue)
+    EndDo
 
     Return
   End Subroutine run_generations
@@ -157,15 +136,10 @@ Program task_order_probe
 
 #if defined(PROBE_SYNC)
   Character(*), Parameter :: form = 'sync'
-#elif defined(PROBE_SYNC_CONSUMER)
-  Character(*), Parameter :: form = 'sync_consumer'
+#elif defined(PROBE_TASKWAIT)
+  Character(*), Parameter :: form = 'queue_taskwait'
 #else
-  Character(*), Parameter :: form = 'taskgroup'
-#endif
-#if defined(PROBE_SPLIT_TARGET)
-  Character(*), Parameter :: spelling = 'split'
-#else
-  Character(*), Parameter :: spelling = 'combined'
+  Character(*), Parameter :: form = 'queue'
 #endif
 #if defined(PROBE_NO_DEPEND)
   Character(*), Parameter :: control = 'no_depend'
@@ -225,7 +199,7 @@ Program task_order_probe
   !XDIR XEXIT_DATA &
   !XDIR XDELETE(input,work,output,sink)
 
-  Write(output_unit,"(a,3(1x,a))") 'XNET_TASK_PROBE form_spelling_control', form, spelling, control
+  Write(output_unit,"(a,2(1x,a))") 'XNET_TASK_PROBE form_control', form, control
   Write(output_unit,"(a,1x,a)") 'XNET_TASK_PROBE mode', Trim(mode)
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE host_threads', omp_get_max_threads()
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE num_devices', omp_get_num_devices()

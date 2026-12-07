@@ -36,10 +36,8 @@
 #define XROUTINE_VECTOR    routine vector
 #define XASYNC(N)          async(N)
 #define XWAIT(N)           wait(N)
+#define XWAIT_QUEUE(N)     wait(N)
 #define XATOMIC            atomic
-#define XTASKDIR
-#define XNOWAIT_OUT(T)
-#define XNOWAIT_IN(T)
 #elif defined(XNET_OMP_OL)
 #define XDIR               $omp
 #define XLOOP(N)           target teams distribute parallel do simd collapse(N)
@@ -70,13 +68,13 @@
 #define XDECLARE_ALLOC(...) declare target link(__VA_ARGS__)
 #define XROUTINE_SEQ       declare target
 #define XROUTINE_VECTOR    declare target
-#define XASYNC(N)
-#define XWAIT(N)
+! An OpenACC async queue maps to OpenMP target tasks that share one dependence
+! locator, the queue variable: asynchronous constructs become deferred target
+! tasks in issue order; a synchronous update with a wait clause waits for the
+! earlier tasks on the locator; a standalone wait waits for all child tasks of
+! the encountering task. Vendor-library streams are not ordered by these tasks.
+#define XASYNC(N)          nowait depend(inout:N)
+#define XWAIT(N)           depend(inout:N)
+#define XWAIT_QUEUE(N)     taskwait
 #define XATOMIC            atomic
-! OpenMP target tasks for the REACLIB loop pair in cross_sect (issue 65). The
-! task sentinel starts host task-synchronization directives (taskgroup); the
-! dependence locator is a variable local to the routine that owns both tasks.
-#define XTASKDIR           $omp
-#define XNOWAIT_OUT(T)     nowait depend(out:T)
-#define XNOWAIT_IN(T)      nowait depend(in:T)
 #endif

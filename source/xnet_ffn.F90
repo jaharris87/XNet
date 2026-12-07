@@ -58,7 +58,7 @@ Contains
     !XDIR XENTER_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYIN(qkffn,phasei,dphaseidt9) &
     !XDIR XCREATE(rffn,dlnrffndt9)
-    !XDIR XWAIT(gpu_queue)
+    !XDIR XWAIT_QUEUE(gpu_queue)
     !XOMP end parallel
     Return
   End Subroutine ffn_workspace_initialize
@@ -461,7 +461,7 @@ Contains
     If ( Allocated(qkffn) ) Then
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(qkffn,phasei,dphaseidt9,rffn,dlnrffndt9)
-      !XDIR XWAIT(gpu_queue)
+      !XDIR XWAIT_QUEUE(gpu_queue)
     EndIf
     If ( Allocated(qkffn) ) Deallocate (qkffn)
     If ( Allocated(phasei) ) Deallocate (phasei)
@@ -473,7 +473,7 @@ Contains
     If ( Allocated(ffnsum) ) Then
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(ffnsum,ffnenu,has_logft,ffn_ec,ffn_beta,ffn_qval)
-      !XDIR XWAIT(gpu_queue)
+      !XDIR XWAIT_QUEUE(gpu_queue)
     EndIf
     If ( Allocated(ffn_ec) ) Deallocate (ffn_ec)
     If ( Allocated(ffn_beta) ) Deallocate (ffn_beta)

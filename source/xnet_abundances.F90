@@ -62,7 +62,7 @@ Contains
 
     !XDIR XENTER_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYIN(y,yo,yt,ydot,ystart,xext,aext,zext)
-    !XDIR XWAIT(gpu_queue)
+    !XDIR XWAIT_QUEUE(gpu_queue)
 
     !XOMP end parallel
 
@@ -80,7 +80,7 @@ Contains
     If ( allocated(y) ) Then
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(y,yo,yt,ydot,ystart,xext,aext,zext)
-      !XDIR XWAIT(gpu_queue)
+      !XDIR XWAIT_QUEUE(gpu_queue)
     EndIf
     If ( allocated(ystart) ) Deallocate (ystart)
     If ( allocated(yo) )     Deallocate (yo)

@@ -136,15 +136,17 @@ make --no-print-directory print-MATRIX_SOLVER
 
 ## OpenMP target tasks
 
-In OpenMP-offload builds, the two REACLIB loops in `cross_sect` are dependent
-`nowait` target tasks ([issue 65](https://github.com/jaharris87/XNet/issues/65)),
-joined by a `taskgroup` before the routine reads diagnostics, releases its
-mappings or returns. Every other target region is synchronous. OpenACC and CPU
-preprocessing are unchanged. The ordering relies on the compiler keeping
+In OpenMP-offload builds the async-queue directive macros become target tasks
+([issue 65](https://github.com/jaharris87/XNet/issues/65)): an OpenACC
+`async(gpu_queue)` becomes `nowait depend(inout:gpu_queue)`, a `wait(gpu_queue)`
+clause on an update becomes `depend(inout:gpu_queue)`, and a standalone queue
+wait becomes `taskwait`. Linear-algebra wrappers run `taskwait` before each
+vendor-library call and synchronize XNet's library stream after it. OpenACC and
+CPU preprocessing are unchanged. The ordering relies on the compiler keeping
 `depend` clauses on combined `target teams distribute` constructs: GNU Fortran
 16.2.0 drops them, so it must not be used for OpenMP-offload builds of this
 code. See [`test/qualification/omp_tasks/README.md`](../../test/qualification/omp_tasks/README.md)
-for the ordering checks and the compilers they have been run with.
+for the mapping, the ordering checks and the compilers they have been run with.
 
 ## Perlmutter NVIDIA CPU OpenMP stack workaround
 

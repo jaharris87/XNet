@@ -130,7 +130,7 @@ Contains
     !XDIR XCOPYIN(rho,rhot,rhoo,ye,yet,yeo,cv,etae,detaedt9,nt,ntt,nto,ints,intso) &
     !XDIR XCOPYIN(tstart,tstop,tdelstart,nstart,t9start,rhostart,yestart) &
     !XDIR XCOPYIN(nh,th,t9h,rhoh,yeh)
-    !XDIR XWAIT(gpu_queue)
+    !XDIR XWAIT_QUEUE(gpu_queue)
 
     !XOMP end parallel
 
@@ -151,7 +151,7 @@ Contains
       !XDIR XDELETE(rho,rhot,rhoo,ye,yet,yeo,cv,etae,detaedt9,nt,ntt,nto,ints,intso) &
       !XDIR XDELETE(tstart,tstop,tdelstart,nstart,t9start,rhostart,yestart) &
       !XDIR XDELETE(nh,th,t9h,rhoh,yeh)
-      !XDIR XWAIT(gpu_queue)
+      !XDIR XWAIT_QUEUE(gpu_queue)
     EndIf
     If ( allocated(t) )         Deallocate (t)
     If ( allocated(tt) )        Deallocate (tt)

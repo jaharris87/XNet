@@ -830,8 +830,9 @@ Contains
     If ( on_device ) Then
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(loss_work)
-      !XDIR XWAIT(gpu_queue)
     EndIf
+    ! With host arrays, OpenMP offload runs the loops above as deferred host target tasks.
+    !XDIR XWAIT_QUEUE(gpu_queue)
     Deallocate (loss_work)
     Return
   End Subroutine evolve_batch
@@ -981,7 +982,7 @@ Contains
         Do izone = 1, nz
           neutrino_loss(izone) = 0.0_dp
         EndDo
-        !XDIR XWAIT(gpu_queue)
+        !XDIR XWAIT_QUEUE(gpu_queue)
       EndIf
       Return
     EndIf
@@ -1091,8 +1092,9 @@ Contains
       !XDIR XHOST(validation)
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(validation,mass_sum,has_charge)
-      !XDIR XWAIT(gpu_queue)
     EndIf
+    ! With host arrays, OpenMP offload runs the loops above as deferred host target tasks.
+    !XDIR XWAIT_QUEUE(gpu_queue)
 
     Do izone = 1, nz
       If ( validation(izone) == zone_ok .or. validation(izone) == zone_inactive ) Cycle

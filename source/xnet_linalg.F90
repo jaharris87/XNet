@@ -249,6 +249,10 @@ Contains
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
@@ -434,6 +438,10 @@ Contains
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
@@ -539,6 +547,10 @@ Contains
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
@@ -727,6 +739,10 @@ Contains
                .AND. device_is_present( hxy, mydevice, sizeof_xy )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       dx = dev_ptr( px(1) )
       dy = dev_ptr( py(1) )
@@ -1104,6 +1120,10 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       itrans = itrans_from_char( trans )
 
@@ -1343,6 +1363,10 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       Call LUDecomp_GPU( m, n, a, lda, work, lwork, ipiv, info )
 #if defined(XNET_OMP_OL)
@@ -1469,6 +1493,10 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       Call LUBksub_GPU( trans, n, nrhs, a, lda, ipiv, b, ldb, info )
 #if defined(XNET_OMP_OL)
@@ -1602,6 +1630,10 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
       Call LinearSolve_GPU( trans, n, nrhs, a, lda, ipiv, b, ldb, info, work, lwork )
 #if defined(XNET_OMP_OL)
@@ -1706,6 +1738,10 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
+#if defined(XNET_OMP_OL)
+      ! Finish OpenMP target tasks before the vendor library reads their results.
+      !$omp taskwait
+#endif
 
 #if defined(XNET_LA_CUBLAS) || defined(XNET_LA_MAGMA)
       Do i = 1, batchcount
@@ -1839,6 +1875,11 @@ Contains
       lpiv = .true.
     EndIf
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the vendor library reads their results.
+    !$omp taskwait
+#endif
+
 #if defined(XNET_LA_CUBLAS)
     pinfo => info(1:batchcount)
     da_array = dev_ptr( da(1) )
@@ -1944,6 +1985,11 @@ Contains
     Else
       lpiv = .true.
     EndIf
+
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the vendor library reads their results.
+    !$omp taskwait
+#endif
 
 #if defined(XNET_LA_CUBLAS)
     hinfo = C_LOC( info(1) )

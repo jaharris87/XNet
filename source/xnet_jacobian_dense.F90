@@ -136,7 +136,7 @@ Contains
     If ( allocated(dydotdy) ) Then
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XDELETE(dydotdy,jac,rhs,indx,info,djac,drhs,dindx,diag0,mult1,pivot)
-      !XDIR XWAIT(gpu_queue)
+      !XDIR XWAIT_QUEUE(gpu_queue)
       Deallocate (diag0,mult1,pivot)
       Deallocate (dydotdy,jac,rhs,indx,info)
       Deallocate (hjac,hrhs,hindx)

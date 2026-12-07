@@ -37,11 +37,12 @@ def visible_inputs(directory: Path, preprocessed: Path | None = None) -> Path:
 
 
 def launch(args: argparse.Namespace, executable: Path, ranks: int, root_dir: Path, other_dir: Path,
-           iprocess: int, expected: int, prefix: Path) -> list[dict[str, str | list[str]]]:
+           iprocess: int, expected: int, prefix: Path,
+           fault_rank: int = -1) -> list[dict[str, str | list[str]]]:
     """Run one case and return each rank's records."""
     command = [*shlex.split(args.mpiexec), "-n", str(ranks), *shlex.split(args.mpiexec_flags),
                str(executable), str(root_dir), str(other_dir), "network", str(iprocess),
-               str(expected), str(prefix)]
+               str(expected), str(prefix), str(fault_rank)]
     log = prefix.with_suffix(".launcher.log")
     try:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -61,6 +62,7 @@ def launch(args: argparse.Namespace, executable: Path, ranks: int, root_dir: Pat
             raise RuntimeError(f"{prefix.name}: rank {rank} did not pass; see {path}")
         record: dict[str, str | list[str]] = {"path": str(path)}
         record["init"] = next(line for line in lines if line.startswith("INIT "))
+        record["fault"] = next((line for line in lines if line.startswith("FAULT_INIT ")), "")
         # Burn and NSE records hold the scientific results to compare.
         record["results"] = [line for line in lines if line.split(" ", 1)[0] in
                              ("BURN", "ZONE", "X", "NSE", "NSE_X", "FINALIZE")]
@@ -84,6 +86,8 @@ def main() -> None:
     parser.add_argument("--ranks", default="1 2 4")
     parser.add_argument("--mpiexec", default="mpirun")
     parser.add_argument("--mpiexec-flags", default="")
+    parser.add_argument("--gpu", action="store_true",
+                        help="GPU library: also fail GPU setup on the last rank")
     args = parser.parse_args()
     executable = args.executable.resolve(strict=True)
     rank_counts = [int(value) for value in args.ranks.split()]
@@ -133,6 +137,22 @@ def main() -> None:
         if len({record["init"] for record in records}) != 1:
             raise RuntimeError(f"root-missing np={ranks}: ranks returned different status or message")
         print(f"PASS np={ranks}: rank 0 missing file reported on every rank: {records[0]['init']}", flush=True)
+
+        if args.gpu and ranks > 1:
+            # The last rank names a device other than its current one; every rank must fail
+            # together, and the following normal initialization must succeed on every rank.
+            fault = ranks - 1
+            case = work / f"gpu-fault-np{ranks}"
+            visible_inputs(case, network)
+            records = launch(args, executable, ranks, case, case, 0, 0, case.with_name(case.name + "-out"),
+                             fault_rank=fault)
+            same_results(f"gpu-fault np={ranks}", records, reference)
+            expected = f"FAULT_INIT {XNET_INVALID} XNet call failed on MPI rank {fault}"
+            for rank, record in enumerate(records[:fault]):
+                if record["fault"] != expected:
+                    raise RuntimeError(f"gpu-fault np={ranks}: rank {rank} reported {record['fault']!r}")
+            print(f"PASS np={ranks}: GPU setup failure on rank {fault} returned on every rank; "
+                  f"{records[fault]['fault']}; reinitialization succeeded", flush=True)
 
 
 if __name__ == "__main__":

@@ -153,7 +153,8 @@ mpi-test: $(BUILD_DIR)/mpi_consumer
 	@test '$(XNET_MPI_MODE)' = ON || { echo 'mpi-test requires an MPI_MODE=ON library' >&2; exit 2; }
 	python3 -B run_mpi_tests.py --executable '$<' --work-dir '$(BUILD_DIR)/mpi-runs' \
 	  --ranks '$(MPI_RANKS)' --mpiexec '$(MPIEXEC)' --mpiexec-flags='$(MPIEXEC_FLAGS)' \
-	  $(if $(MPI_REFERENCE),--reference-executable '$(MPI_REFERENCE)')
+	  $(if $(MPI_REFERENCE),--reference-executable '$(MPI_REFERENCE)') \
+	  $(if $(findstring -DXNET_GPU,$(XNET_CPPFLAGS)),--gpu)
 
 $(BUILD_DIR)/mpi_consumer.o: mpi_consumer.F90 $(BUILD_DIR)/consumer_fixture.o $(XNET_CONFIG)
 	$(MPI_FC) $(XNET_FFLAGS) $(XNET_MODFLAGS) -I$(BUILD_DIR) -c '$<' -o '$@'

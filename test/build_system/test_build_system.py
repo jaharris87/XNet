@@ -269,7 +269,7 @@ def check_library_selection(
          "OPENACC_MODE=ON", "OPENMP_MODE=ON"),
         ("GPU_MODE=ON", "GPU_BACKEND=CUDA", "GPU_LAPACK_VER=MAGMA",
          "OPENACC_MODE=ON"),
-        ("GPU_MODE=ON", "GPU_BACKEND=CUDA", "GPU_LAPACK_VER=CUBLAS",
+        ("GPU_MODE=ON", "GPU_BACKEND=CUDA", "GPU_LAPACK_VER=MAGMA",
          "OPENACC_MODE=ON", "MPI_MODE=ON"),
     )
     # CPU libraries accept the dense, MA48 and oneMKL PARDISO solvers, with or

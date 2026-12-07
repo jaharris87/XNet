@@ -1,16 +1,19 @@
 Program mpi_consumer
   ! MPI application that owns MPI and calls the XNet library on every rank.
-  ! Arguments: root_dir other_dir data_dir iprocess expected_status output_prefix
+  ! Arguments: root_dir other_dir data_dir iprocess expected_status output_prefix [fault_rank]
   ! Rank 0 changes to root_dir and the other ranks to other_dir before XNet initialization,
   ! so a relative data_dir and helm_table.dat can be made visible to rank 0 only.
   ! Each rank writes output_prefix.<rank>, recording its working directory, controls,
   ! initialization status, burn and NSE results, finalization status and an MPI
   ! reduction made after xnet_finalize.
+  ! With fault_rank >= 0 (GPU libraries), every rank first passes a gpu_context, and fault_rank
+  ! names a device other than the current one. Every rank must then return the same failure;
+  ! the normal initialization that follows checks that the other ranks released their GPU setup.
   Use, Intrinsic :: iso_c_binding, Only: c_char, c_int, c_size_t, c_null_char, c_ptr, c_associated
   Use mpi
-  Use xnet_api, Only: dp, xnet_controls_t, xnet_network_t, xnet_timing_t, &
+  Use xnet_api, Only: dp, xnet_controls_t, xnet_network_t, xnet_timing_t, xnet_gpu_t, &
     & set_xnet_controls_defaults, xnet_initialize, xnet_burn_batch, xnet_nse_composition, &
-    & xnet_finalize, xnet_success
+    & xnet_finalize, xnet_success, xnet_invalid
   Use consumer_fixture, Only: fixture_state
   Implicit None
 
@@ -32,7 +35,10 @@ Program mpi_consumer
   Type(xnet_controls_t) :: controls
   Type(xnet_network_t) :: network
   Type(xnet_timing_t) :: timing
+  Type(xnet_gpu_t) :: gpu_context
   Integer :: ierr, mpi_ierr, provided, rank, nranks, iprocess, expected_status, out, i, j
+  Integer :: fault_rank
+  Logical :: fault_ok
   Integer :: status_min, status_max, after_sum
   Integer :: ids(4,lanes), counters(5,lanes)
   Character(256) :: data_dir, prefix, arg, filename, root_dir, other_dir, work_dir
@@ -56,6 +62,11 @@ Program mpi_consumer
   Call get_command_argument(5,arg)
   Read(arg,*) expected_status
   Call get_command_argument(6,prefix)
+  fault_rank = -1
+  If ( command_argument_count() >= 7 ) Then
+    Call get_command_argument(7,arg)
+    Read(arg,*) fault_rank
+  EndIf
   Write(filename,'(a,a,i0)') Trim(prefix),'.',rank
   Open(newunit=out,file=Trim(filename),status='replace',action='write')
   work_dir = other_dir
@@ -90,6 +101,20 @@ Program mpi_consumer
   controls%nzbatchmx = lanes
   controls%idiag = -2
   controls%t9nse = 11.0_dp
+
+  fault_ok = .true.
+  If ( fault_rank >= 0 ) Then
+    gpu_context = xnet_gpu_t()
+    If ( rank == fault_rank ) gpu_context%device = 1000
+    Call xnet_initialize(controls,network,ierr,message,gpu_context=gpu_context)
+    Write(out,'(a,i0,1x,a)') 'FAULT_INIT ',ierr,Trim(message)
+    Call MPI_Allreduce(ierr,status_min,1,MPI_INTEGER,MPI_MIN,MPI_COMM_WORLD,mpi_ierr)
+    Call MPI_Allreduce(ierr,status_max,1,MPI_INTEGER,MPI_MAX,MPI_COMM_WORLD,mpi_ierr)
+    Write(out,'(a,2(1x,i0))') 'FAULT_STATUS_RANGE',status_min,status_max
+    fault_ok = status_min == xnet_invalid .and. status_max == xnet_invalid
+    Flush(out)
+  EndIf
+
   Call xnet_initialize(controls,network,ierr,message)
   Write(out,'(a,i0,1x,a)') 'INIT ',ierr,Trim(message)
   Flush(out)
@@ -126,7 +151,7 @@ Program mpi_consumer
   Call MPI_Allreduce(1,after_sum,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD,mpi_ierr)
   Write(out,'(a,1x,i0,1x,i0)') 'MPI_AFTER_FINALIZE',mpi_ierr,after_sum
   ! After a successful initialization, ierr holds the finalization status.
-  If ( status_min == expected_status .and. status_max == expected_status .and. &
+  If ( fault_ok .and. status_min == expected_status .and. status_max == expected_status .and. &
     & after_sum == nranks .and. ( expected_status /= xnet_success .or. ierr == xnet_success ) ) Then
     Write(out,'(a)') 'RESULT PASS'
   Else

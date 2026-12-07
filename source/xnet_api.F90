@@ -12,8 +12,9 @@
 !   to nzbatchmx zones. Initialization and finalization must occur outside OpenMP parallel regions.
 ! - GPU (GPU_MODE=ON, OPENMP_MODE=OFF): Host API calls are serialized; the application may supply
 !   borrowed streams/handles via xnet_gpu_t and evolve device-resident arrays via data_on_device.
-! - MPI (MPI_MODE=ON, CPU builds): The application owns MPI. Initialization and finalization are
-!   collective over MPI_COMM_WORLD; rank 0 preprocesses and reads the network and broadcasts it.
+! - MPI (MPI_MODE=ON): The application owns MPI. Initialization and finalization are collective
+!   over MPI_COMM_WORLD; rank 0 preprocesses and reads the network and broadcasts it, and the
+!   rank-local GPU setup and device checks are combined so every rank returns the same status.
 !   Burns and NSE queries are rank-local and make no MPI calls.
 !
 ! Public entry points appear first; private setup, batch execution, validation, output and timing
@@ -172,7 +173,7 @@ Contains
 
     ! Local variables
     Type(xnet_gpu_t) :: gpu
-    Integer :: cleanup_status
+    Integer :: gpu_status, cleanup_status
     Character(512) :: cleanup_message
 
     ! Initialize outputs and check lifecycle state
@@ -199,9 +200,22 @@ Contains
     gpu = xnet_gpu_t()
     If ( present(gpu_context) ) gpu = gpu_context
     Call gpu_initialize(gpu,ierr,message)
+    gpu_status = ierr
+
+    ! GPU setup can fail on one rank only; every rank continues or rolls back together.
+    Call combine_status(ierr,message)
     If ( ierr /= xnet_success ) Then
-      ! Failed initialization may still own resources whose rollback must be retried.
-      If ( mydevice >= 0 ) api_state = api_cleanup_pending
+      If ( gpu_status == xnet_success ) Then
+        ! This rank succeeded; release its resources because another rank failed.
+        Call gpu_finalize(cleanup_status,cleanup_message)
+        If ( cleanup_status /= xnet_success ) Then
+          api_state = api_cleanup_pending
+          message = trim(message)//'; '//trim(cleanup_message)
+        EndIf
+      ElseIf ( mydevice >= 0 ) Then
+        ! Failed initialization may still own resources whose rollback must be retried.
+        api_state = api_cleanup_pending
+      EndIf
       Call parallel_finalize(do_finalize_MPI=.false.)
       Return
     EndIf
@@ -449,7 +463,7 @@ Contains
     ! Call outside application parallel regions, with no work in flight and the initialized team.
     ! After successful cleanup, repeated calls succeed without repeating teardown.
     ! With MPI_MODE=ON, every rank calls this together; XNet frees its communicator and leaves
-    ! MPI initialized for the application.
+    ! MPI initialized for the application. A GPU cleanup failure and its retry are rank-local.
     !-----------------------------------------------------------------------------------------------
     Use reaction_data, Only: network_data_finalize
     Use xnet_controls, Only: controls_finalize
@@ -467,11 +481,14 @@ Contains
     If ( api_state == api_uninitialized ) Return
 
     Call check_finalize_team(ierr,message)
+    If ( api_state == api_ready ) Then
+      ! Every rank releases the network and communicator together, or none does.
+      If ( ierr == xnet_success ) Call gpu_check_device(ierr,message)
+      Call combine_status(ierr,message)
+    EndIf
     If ( ierr /= xnet_success ) Return
 
     If ( api_state == api_ready ) Then
-      Call gpu_check_device(ierr,message)
-      If ( ierr /= xnet_success ) Return
       Call evolve_finalize
       Call network_data_finalize
       Call controls_finalize
@@ -618,6 +635,30 @@ Contains
 
     Return
   End Subroutine check_network_files
+
+  Subroutine combine_status(ierr,message)
+    !-----------------------------------------------------------------------------------------------
+    ! Give every MPI rank the largest status over all ranks, so all ranks take the same branch.
+    ! A rank whose own status was success names the lowest failing rank in its message.
+    ! Without MPI the status and message are unchanged.
+    !-----------------------------------------------------------------------------------------------
+    Use xnet_parallel, Only: parallel_reduce, parallel_myproc, parallel_nprocs, MPI_MAX, MPI_MIN
+    Implicit None
+    Integer, Intent(inout) :: ierr
+    Character(*), Intent(inout) :: message
+    Integer :: worst, rank, failed_rank
+
+    Call parallel_reduce(worst,ierr,MPI_MAX)
+    If ( worst == xnet_success ) Return
+
+    ! Every rank reaches this second reduction because worst is the same on all ranks.
+    rank = parallel_nprocs()
+    If ( ierr /= xnet_success ) rank = parallel_myproc()
+    Call parallel_reduce(failed_rank,rank,MPI_MIN)
+    If ( ierr == xnet_success ) Write(message,'(a,i0)') 'XNet call failed on MPI rank ',failed_rank
+    ierr = worst
+    Return
+  End Subroutine combine_status
 
   Subroutine thread_state_initialize
     !-----------------------------------------------------------------------------------------------

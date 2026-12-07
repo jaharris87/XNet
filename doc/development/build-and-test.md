@@ -134,27 +134,17 @@ make --no-print-directory print-CMODE
 make --no-print-directory print-MATRIX_SOLVER
 ```
 
-## Experimental OpenMP target tasks
+## OpenMP target tasks
 
-OpenMP-offload builds run every target region synchronously by default. For
-[issue 65](https://github.com/jaharris87/XNet/issues/65), adding
-`-DXNET_OMP_OL_TASKS` makes only the two REACLIB loops in `cross_sect`
-dependent `nowait` target tasks, joined by a `taskgroup` before the routine
-reads diagnostics, releases its mappings or returns. Use a separate build
-directory, for example:
-
-```bash
-make BUILD_NAME=frontier-omp-tasks PE_ENV=CRAY GPU_MODE=ON GPU_BACKEND=HIP \
-    GPU_LAPACK_VER=ROCM OPENMP_OL_MODE=ON LAPACK_VER=LIBSCI \
-    EXTRA_FLAGS=-DXNET_OMP_OL_TASKS -j xnet
-```
-
-The define is rejected in builds without OpenMP offload. It has no runtime
-control and does not change OpenACC or CPU preprocessing. It is not
-qualified: GNU Fortran 16.2.0 drops `depend` clauses on combined `target`
-constructs, and no GPU compiler has been checked. See
-[`test/qualification/omp_tasks/README.md`](../../test/qualification/omp_tasks/README.md)
-for the ordering checks.
+In OpenMP-offload builds, the two REACLIB loops in `cross_sect` are dependent
+`nowait` target tasks ([issue 65](https://github.com/jaharris87/XNet/issues/65)),
+joined by a `taskgroup` before the routine reads diagnostics, releases its
+mappings or returns. Every other target region is synchronous. OpenACC and CPU
+preprocessing are unchanged. The ordering relies on the compiler keeping
+`depend` clauses on combined `target teams distribute` constructs: GNU Fortran
+16.2.0 drops them, so it must not be used for OpenMP-offload builds of this
+code. See [`test/qualification/omp_tasks/README.md`](../../test/qualification/omp_tasks/README.md)
+for the ordering checks and the compilers they have been run with.
 
 ## Perlmutter NVIDIA CPU OpenMP stack workaround
 

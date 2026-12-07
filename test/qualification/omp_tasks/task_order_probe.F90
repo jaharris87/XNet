@@ -1,16 +1,18 @@
 !***************************************************************************************************
-! Ordering probe for the experimental OpenMP target tasks used by cross_sect (issue 65).
+! Ordering probe for the OpenMP target tasks used by cross_sect (issue 65).
 !
 ! A producer target loop is delayed by a fixed amount of arithmetic and then copies a host-written,
 ! generation-tagged input into a work array. A consumer target loop copies the work array into a
 ! separate output array. The host reads the output immediately after the join and then overwrites
-! the input for the next generation. The two loops use the same macros and clause placement as
-! cross_sect. Preprocessor variants remove the consumer dependence or the join, so a run can show
-! whether a missing ordering edge is observable on a given compiler, runtime and device.
-!
-! The split-target variants spell each loop as a standalone target task enclosing a teams
-! distribute construct. They are not the production spelling. They show whether the probe orders
-! and detects correctly on a compiler that loses dependence clauses on combined target constructs.
+! the input for the next generation. By default the two loops use the same macros, clauses and
+! taskgroup as cross_sect. Preprocessor variants:
+!   PROBE_SYNC           no nowait, depend or taskgroup (the previous synchronous spelling);
+!   PROBE_SYNC_CONSUMER  consumer keeps depend(in) but not nowait, and there is no taskgroup;
+!   PROBE_NO_DEPEND      consumer loses its depend clause (negative control);
+!   PROBE_NO_JOIN        no taskgroup (negative control for the nowait consumer);
+!   PROBE_SPLIT_TARGET   each loop is a standalone target construct around teams distribute. This
+!                        is not the production spelling; it checks the probe on a compiler that
+!                        loses dependence clauses on combined target constructs.
 !
 ! Usage: task_order_probe {team|direct} [delay_iterations [generations]]
 !   team   runs the generations inside a host parallel region (one thread creates the tasks), so a
@@ -22,9 +24,26 @@
 #if !defined(XNET_OMP_OL)
 #error "task_order_probe requires OpenMP target offload macros"
 #endif
-#if (defined(PROBE_NO_DEPEND) || defined(PROBE_NO_JOIN) || defined(PROBE_SPLIT_TARGET)) \
-  && !defined(XNET_OMP_OL_TASKS)
-#error "probe task variants require the experimental target-task macros"
+
+! Producer and consumer clauses and whether a taskgroup joins them.
+#if defined(PROBE_SYNC)
+#define PROBE_OUT
+#define PROBE_IN
+#elif defined(PROBE_SYNC_CONSUMER) && defined(PROBE_NO_DEPEND)
+#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
+#define PROBE_IN
+#elif defined(PROBE_SYNC_CONSUMER)
+#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
+#define PROBE_IN           depend(in:probe_dep)
+#elif defined(PROBE_NO_DEPEND)
+#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
+#define PROBE_IN           nowait
+#else
+#define PROBE_OUT          XNOWAIT_OUT(probe_dep)
+#define PROBE_IN           XNOWAIT_IN(probe_dep)
+#endif
+#if !defined(PROBE_SYNC) && !defined(PROBE_SYNC_CONSUMER) && !defined(PROBE_NO_JOIN)
+#define PROBE_GROUP
 #endif
 
 Module task_order_probe_kernels
@@ -44,9 +63,7 @@ Contains
 
     Integer :: g, i, k, nbad
     Real(dp) :: x, t0, t1, t2
-#if defined(XNET_OMP_OL_TASKS)
     Integer :: probe_dep ! Dependence locator only; never read or written
-#endif
 
     stale_generations = 0
     bad_elements = 0
@@ -62,16 +79,16 @@ Contains
       !XDIR XDEVICE(input)
 
       t0 = omp_get_wtime()
-#if !defined(PROBE_NO_JOIN)
+#if defined(PROBE_GROUP)
       !XTASKDIR taskgroup
 #endif
 
       ! Producer: fixed arithmetic delay, then publish the generation in work.
 #if defined(PROBE_SPLIT_TARGET)
-      !$omp target nowait depend(out:probe_dep)
+      !$omp target PROBE_OUT
       !$omp teams distribute private(x)
 #else
-      !XDIR XLOOP_OUTER(1) XNOWAIT_OUT(probe_dep) &
+      !XDIR XLOOP_OUTER(1) PROBE_OUT &
       !XDIR XPRIVATE(x) &
       !XDIR XPRESENT(input,work,sink)
 #endif
@@ -89,17 +106,11 @@ Contains
 #endif
 
       ! Consumer: copy work into a distinct output array.
-#if defined(PROBE_SPLIT_TARGET) && defined(PROBE_NO_DEPEND)
-      !$omp target nowait
+#if defined(PROBE_SPLIT_TARGET)
+      !$omp target PROBE_IN
       !$omp teams distribute
-#elif defined(PROBE_SPLIT_TARGET)
-      !$omp target nowait depend(in:probe_dep)
-      !$omp teams distribute
-#elif defined(PROBE_NO_DEPEND)
-      !XDIR XLOOP_OUTER(1) nowait &
-      !XDIR XPRESENT(work,output)
 #else
-      !XDIR XLOOP_OUTER(1) XNOWAIT_IN(probe_dep) &
+      !XDIR XLOOP_OUTER(1) PROBE_IN &
       !XDIR XPRESENT(work,output)
 #endif
       Do i = 1, n
@@ -111,7 +122,7 @@ Contains
 #endif
 
       t1 = omp_get_wtime()
-#if !defined(PROBE_NO_JOIN)
+#if defined(PROBE_GROUP)
       !XTASKDIR end taskgroup
 #endif
       t2 = omp_get_wtime()
@@ -144,20 +155,24 @@ Program task_order_probe
   Use task_order_probe_kernels, Only: dp, n, run_generations
   Implicit None
 
-#if defined(PROBE_SPLIT_TARGET) && defined(PROBE_NO_DEPEND)
-  Character(*), Parameter :: variant = 'split_no_depend'
-#elif defined(PROBE_SPLIT_TARGET) && defined(PROBE_NO_JOIN)
-  Character(*), Parameter :: variant = 'split_no_join'
-#elif defined(PROBE_SPLIT_TARGET)
-  Character(*), Parameter :: variant = 'split_tasks'
-#elif defined(PROBE_NO_DEPEND)
-  Character(*), Parameter :: variant = 'no_depend'
-#elif defined(PROBE_NO_JOIN)
-  Character(*), Parameter :: variant = 'no_join'
-#elif defined(XNET_OMP_OL_TASKS)
-  Character(*), Parameter :: variant = 'tasks'
+#if defined(PROBE_SYNC)
+  Character(*), Parameter :: form = 'sync'
+#elif defined(PROBE_SYNC_CONSUMER)
+  Character(*), Parameter :: form = 'sync_consumer'
 #else
-  Character(*), Parameter :: variant = 'sync'
+  Character(*), Parameter :: form = 'taskgroup'
+#endif
+#if defined(PROBE_SPLIT_TARGET)
+  Character(*), Parameter :: spelling = 'split'
+#else
+  Character(*), Parameter :: spelling = 'combined'
+#endif
+#if defined(PROBE_NO_DEPEND)
+  Character(*), Parameter :: control = 'no_depend'
+#elif defined(PROBE_NO_JOIN)
+  Character(*), Parameter :: control = 'no_join'
+#else
+  Character(*), Parameter :: control = 'none'
 #endif
   Character(len=16) :: mode, argument
   Integer :: delay, ngen, stale_generations, bad_elements, first_stale, istat
@@ -210,7 +225,7 @@ Program task_order_probe
   !XDIR XEXIT_DATA &
   !XDIR XDELETE(input,work,output,sink)
 
-  Write(output_unit,"(a,1x,a)") 'XNET_TASK_PROBE variant', variant
+  Write(output_unit,"(a,3(1x,a))") 'XNET_TASK_PROBE form_spelling_control', form, spelling, control
   Write(output_unit,"(a,1x,a)") 'XNET_TASK_PROBE mode', Trim(mode)
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE host_threads', omp_get_max_threads()
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE num_devices', omp_get_num_devices()

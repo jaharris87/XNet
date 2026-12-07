@@ -621,7 +621,7 @@ Contains
     Integer :: j, k, izb, izone, nzmask
     Integer :: nr1, nr2, nr3, nr4
     Logical, Pointer :: mask(:)
-#if defined(XNET_OMP_OL_TASKS)
+#if defined(XNET_OMP_OL)
     Integer :: csect_dep ! Dependence locator only; never read or written
 #endif
 
@@ -697,13 +697,13 @@ Contains
     ! If there are any neutrino-nucleus reactions, calculate their rates
     If ( nnnu > 0 ) Call nnu_rate(nnnu,tt,rnnu,mask_in = mask_in)
 
-    ! With the experimental OpenMP target-task build, the exponent loop below and
-    ! the cross-section loop that reads h* and dh*dt9 are sibling target tasks
-    ! ordered by csect_dep. All earlier target work in this routine and its
-    ! callees is synchronous. The taskgroup completes both tasks before the host
-    ! diagnostic copy, the exit-data release of mask, t09, dt09 and ene, and the
-    ! return; those locals and csect_dep stay in scope until then. The disabled
-    ! use_blas alternative is not ordered by csect_dep.
+    ! In OpenMP offload builds, the exponent loop below and the cross-section loop
+    ! that reads h* and dh*dt9 are sibling target tasks ordered by csect_dep. All
+    ! earlier target work in this routine and its callees is synchronous. The
+    ! taskgroup completes both tasks before the host diagnostic copy, the
+    ! exit-data release of mask, t09, dt09 and ene, and the return; those locals
+    ! and csect_dep stay in scope until then. The disabled use_blas alternative
+    ! is not ordered by csect_dep.
     !XTASKDIR taskgroup
 
     ! Calculate the REACLIB exponent polynomials and derivatives, adding screening terms

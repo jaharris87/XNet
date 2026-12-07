@@ -19,6 +19,7 @@ Choose the remaining checks by execution model:
 | --- | --- |
 | Serial CPU | [Requirements](#requirements-and-runner-output), [coverage](#serial-coverage), [histories and diagnostics](#histories-preprocessing-and-diagnostics), [resource models](#host-only-gpu-resource-models), [API comparisons](#api-and-direct-call-comparisons) and [failures](#reported-numerical-failures). |
 | Application OpenMP | [Serial calls between application regions](#application-openmp-around-serial-calls) or [concurrent CPU batch calls](#application-openmp-batch-calls), including overlap and worker-storage checks. |
+| MPI | [Collective initialization, rank-0 file access and rank results](#mpi-library-builds) with an `MPI_MODE=ON` archive. |
 | Native GPU | [Build, prepare inputs and run the consumer](#gpu-consumer); [per-call output and application host teams](#per-call-gpu-output-and-application-host-teams). |
 | Hosted CI | [GNU workflow coverage and log limits](#hosted-ci). |
 
@@ -355,6 +356,43 @@ tables, dense matrix/RHS/pivot strides and host pointer arrays. Worker canaries,
 a short call, idle workers and repeated initialize/finalize lifetimes check
 storage isolation and release. This checks CPU ownership, not native device
 mapping, allocator/RSS costs or performance.
+
+## MPI library builds
+
+`mpi-test` runs `mpi_consumer`, an application that initializes MPI, calls
+XNet on every rank with the SN160 network, and finalizes MPI after
+`xnet_finalize`. It requires an `MPI_MODE=ON` archive. To compare with the
+`MPI_MODE=OFF` library, build a reference caller against an OFF archive with
+the MPI wrapper and pass it as `MPI_REFERENCE`:
+
+```sh
+make BUILD_NAME=library-mpi MPI_MODE=ON -j libxnet
+make BUILD_NAME=library-serial MPI_MODE=OFF -j libxnet
+make -C test/library XNET_CONFIG=../../build/library-serial/xnet-config.mk \
+  BUILD_DIR=build-serial MPI_FC=mpifort build-serial/mpi_consumer
+make -C test/library XNET_CONFIG=../../build/library-mpi/xnet-config.mk \
+  BUILD_DIR=build-mpi MPI_REFERENCE=$PWD/test/library/build-serial/mpi_consumer \
+  MPIEXEC_FLAGS=--oversubscribe mpi-test
+```
+
+`MPIEXEC` (default `mpirun`), `MPIEXEC_FLAGS` and `MPI_RANKS` (default
+`1 2 4`) select the launcher. The consumer moves rank 0 and the other ranks to
+separate working directories, so each case controls which ranks can see the
+relative `data_dir` and `helm_table.dat`. For each rank count the runner checks:
+
+- shared preprocessed files: every rank initializes, burns two zones, queries
+  NSE and finalizes, and its results equal the reference text;
+- every rank passing `iprocess=1` with the ASCII inputs and EOS table visible
+  only to rank 0: initialization succeeds on every rank and the results equal
+  the reference, so no other rank opened or preprocessed a file;
+- no network visible to rank 0: every rank returns the same status and
+  message, within the runner's 120 s timeout.
+
+Each rank also checks that an `MPI_Allreduce` on `MPI_COMM_WORLD` succeeds
+after `xnet_finalize`. The reference is the one-rank result from the OFF
+caller when `MPI_REFERENCE` is given, otherwise the one-rank preprocessing run.
+Rank outputs and launcher logs are under `BUILD_DIR/mpi-runs/`. Open MPI needs
+`--oversubscribe` when the rank count exceeds the available cores.
 
 ## GPU consumer
 

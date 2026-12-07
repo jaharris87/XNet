@@ -151,7 +151,8 @@ def check_fatal_burns(failure_exe: Path, xnet_exe: Path, data: Path, table: Path
                 controls += ["kstmx=1,"]
             else:
                 if solver == 1:
-                    controls += ["tolc=1.0e-30, kitmx=1, iconvc=1,"]
+                    # BE reaches the strict relative-convergence failure with a negative selector.
+                    controls += ["tolc=1.0e-30, kitmx=1, iconvc=-1,"]
                 else:
                     controls += ["tolc=1.0e-100, yacc=1.0e-100,"]
             (standalone / "controls.nml").write_text("\n".join([*controls, "/", ""]))

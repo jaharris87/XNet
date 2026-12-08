@@ -12,23 +12,15 @@
 ! Exit status: 0 ordered, 1 stale, 2 bad arguments, 3 interop unavailable, 4 HIP/hipBLAS error.
 !***************************************************************************************************
 
-#ifndef PROBE_INIT_PREFER
-#define PROBE_INIT_PREFER prefer_type("hip")
-#endif
-
 Module interop_probe_api
   Use, Intrinsic :: iso_c_binding, Only: c_int, c_double, c_ptr, c_intptr_t, c_null_ptr
-#if !defined(PROBE_OWN_INTEROP_API)
-  Use omp_lib, Only: omp_interop_kind, omp_interop_none, omp_interop_rc_kind, omp_ipr_fr_id, &
-    & omp_ipr_targetsync, omp_get_interop_ptr, omp_get_interop_int
-#endif
   Implicit None
   Public
 
-#if defined(PROBE_OWN_INTEROP_API)
-  ! Values from the OpenMP 5.1 C/C++ and Fortran definitions.
+  ! The interop query routines are bound to the C runtime directly, as source/openmpf.F90 does,
+  ! because not every tested omp_lib module provides them. Values are from the OpenMP 5.1 C/C++
+  ! and Fortran definitions.
   Integer, Parameter :: omp_interop_kind = c_intptr_t
-  Integer, Parameter :: probe_rc_kind = c_int
   Integer(omp_interop_kind), Parameter :: omp_interop_none = 0
   Integer(c_int), Parameter :: omp_ipr_fr_id = -1
   Integer(c_int), Parameter :: omp_ipr_targetsync = -9
@@ -49,9 +41,6 @@ Module interop_probe_api
       Integer(c_int) :: ret_code
     End Function omp_get_interop_int
   End Interface
-#else
-  Integer, Parameter :: probe_rc_kind = omp_interop_rc_kind
-#endif
 
   Integer(c_int), Parameter :: hipStreamNonBlocking = 1
   Integer(c_int), Parameter :: hipEventDisableTiming = 2
@@ -172,14 +161,14 @@ Contains
     Integer(omp_interop_kind), Volatile, Intent(inout) :: iobj
     Type(c_ptr), Intent(out) :: ts
     Logical, Intent(in) :: report
-    Integer(probe_rc_kind) :: rc, rc_fr
+    Integer(c_int) :: rc, rc_fr
     Integer(c_intptr_t) :: fr_id
     Logical :: available
 
 #if defined(PROBE_C_SHIM)
     Call probe_interop_init(iobj)
 #else
-    !$omp interop init(PROBE_INIT_PREFER, targetsync: iobj)
+    !$omp interop init(prefer_type("hip"), targetsync: iobj)
 #endif
     available = ( iobj /= omp_interop_none )
     ts = c_null_ptr
@@ -191,6 +180,11 @@ Contains
       available = ( rc == 0 )
     EndIf
     If ( report .or. .not. available ) Then
+#if defined(PROBE_C_SHIM)
+      Write(output_unit,"(a)") 'XNET_INTEROP_PROBE interop_directives c_shim'
+#else
+      Write(output_unit,"(a)") 'XNET_INTEROP_PROBE interop_directives fortran'
+#endif
       Write(output_unit,"(a,1x,l1)") 'XNET_INTEROP_PROBE interop_available', available
       Write(output_unit,"(a,1x,i0)") 'XNET_INTEROP_PROBE interop_rc', rc
       Write(output_unit,"(a,1x,i0)") 'XNET_INTEROP_PROBE interop_fr_id', fr_id
@@ -220,12 +214,12 @@ Program interop_probe
 
   Real(dp), Target :: x(n), y(n), z(n), sink(n)
   Real(dp), Allocatable, Target :: a(:,:), b(:,:), c(:,:)
-  Integer :: q = 1 ! Dependence locator, as gpu_queue in XNet
+  Integer(c_int), Target :: q = 1 ! Dependence locator, as gpu_queue in XNet
   Integer(omp_interop_kind), Volatile :: iobj ! See init_interop
 
   Character(len=32) :: form, stream_kind, argument
   Integer :: delay, ngen, nd, istat, g, i, k, nbad, dev
-  Integer :: stale_generations, bad_elements, first_stale
+  Integer :: stale_generations, bad_elements, first_stale, stale_timed
   Logical :: offloaded, bridge, per_call, hand_in, hand_out
   Real(dp) :: gval, s, t0, t1, t2, enqueue_time, join_time, first_enqueue, first_join
   Type(c_ptr) :: ls, ts, handle, e_in, e_out, dx, dy, da, db, dc
@@ -310,6 +304,7 @@ Program interop_probe
   If ( bridge .and. .not. per_call ) Call init_interop(iobj, ts, .true.)
 
   stale_generations = 0
+  stale_timed = 0
   bad_elements = 0
   first_stale = 0
   enqueue_time = 0.0_dp
@@ -345,19 +340,19 @@ Program interop_probe
     EndDo
     !$omp end target teams distribute parallel do
 
-    ! 2. Handoff into the library stream.
+    ! 2. Handoff into the library stream. The controls drop only the interop use, so ordering
+    ! that comes from the HIP events alone (for example through the null stream) shows as a
+    ! control that is not detected.
     If ( .not. bridge ) Then
-#if defined(PROBE_PLAIN_TASKWAIT)
-      !$omp taskwait
-#else
       !$omp taskwait depend(inout:q)
-#endif
-    ElseIf ( hand_in ) Then
+    Else
+      If ( hand_in ) Then
 #if defined(PROBE_C_SHIM)
-      Call probe_interop_use(iobj, q)
+        Call probe_interop_use(iobj, q)
 #else
-      !$omp interop use(iobj) depend(inout:q) nowait
+        !$omp interop use(iobj) depend(inout:q) nowait
 #endif
+      EndIf
       Call check(hipEventRecord(e_in, ts), 'hipEventRecord(in)')
       Call check(hipStreamWaitEvent(ls, e_in, 0), 'hipStreamWaitEvent(in)')
     EndIf
@@ -370,14 +365,16 @@ Program interop_probe
     ! 4. Handoff back to the OpenMP queue.
     If ( .not. bridge ) Then
       Call check(hipStreamSynchronize(ls), 'hipStreamSynchronize(library)')
-    ElseIf ( hand_out ) Then
+    Else
       Call check(hipEventRecord(e_out, ls), 'hipEventRecord(out)')
       Call check(hipStreamWaitEvent(ts, e_out, 0), 'hipStreamWaitEvent(out)')
+      If ( hand_out ) Then
 #if defined(PROBE_C_SHIM)
-      Call probe_interop_use(iobj, q)
+        Call probe_interop_use(iobj, q)
 #else
-      !$omp interop use(iobj) depend(inout:q) nowait
+        !$omp interop use(iobj) depend(inout:q) nowait
 #endif
+      EndIf
     EndIf
 
     ! 5. Consumer: z = y.
@@ -390,18 +387,9 @@ Program interop_probe
 
     ! 6. Join and read the result. The controls may leave library work outstanding, so the
     ! library stream is synchronized too before the next generation reuses the arrays.
-#if defined(PROBE_PLAIN_TASKWAIT)
-    !$omp taskwait
-#else
     !$omp taskwait depend(inout:q)
-#endif
     Call check(hipStreamSynchronize(ls), 'hipStreamSynchronize(join)')
-#if defined(PROBE_PLAIN_JOIN_UPDATE)
-    ! After the taskwait the dependence is redundant; AFAR 24.4 does not lower depend here.
     !$omp target update from(z)
-#else
-    !$omp target update from(z) depend(inout:q)
-#endif
     t2 = omp_get_wtime()
 
     nbad = Count(z /= gval)
@@ -409,6 +397,7 @@ Program interop_probe
       stale_generations = stale_generations + 1
       bad_elements = bad_elements + nbad
       If ( first_stale == 0 ) first_stale = g
+      If ( g > 1 ) stale_timed = stale_timed + 1
     EndIf
     If ( g == 1 ) Then
       first_enqueue = t1 - t0
@@ -439,6 +428,8 @@ Program interop_probe
     & enqueue_time, join_time
   Write(output_unit,"(a,3(1x,i0))") 'XNET_INTEROP_PROBE stale_generations_elements_first', &
     & stale_generations, bad_elements, first_stale
+  ! Stale generations among 2..ngen, the generations the times cover.
+  Write(output_unit,"(a,1x,i0)") 'XNET_INTEROP_PROBE stale_timed_generations', stale_timed
   Write(output_unit,"(a,1x,es12.5)") 'XNET_INTEROP_PROBE sink_sum', Sum(sink)
   If ( stale_generations == 0 ) Then
     Write(output_unit,"(a)") 'XNET_INTEROP_PROBE ordered PASS'

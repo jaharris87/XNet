@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Run the OpenMP interop handoff probe forms and give one verdict (issue 305).
 
-Each form runs in its own process. Raw output goes to WORK_DIR/<form>-<stream>.out and the last
+Each form runs in its own process, on both library stream kinds, with
+OMP_TARGET_OFFLOAD=MANDATORY. Raw output goes to WORK_DIR/<form>-<stream>.out, and the last
 line printed is ``INTEROP_PROBE VERDICT <verdict>``. See README.md for the forms and the rules.
 """
 import argparse
 from dataclasses import dataclass
+import math
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -13,11 +16,12 @@ import sys
 from typing import Dict, List, Optional, Tuple
 
 PREFIX = "XNET_INTEROP_PROBE"
+STREAMS = ("blocking", "nonblocking")
 REQUIRED_FORMS = ("sync", "bridge", "bridge_no_in", "bridge_no_out")
 ALL_FORMS = REQUIRED_FORMS + ("bridge_per_call",)
 CONTROLS = ("bridge_no_in", "bridge_no_out")
 # Ascending severity; a combined verdict is the worst of its parts.
-VERDICTS = ("PASS", "NO_OVERLAP", "UNORDERED", "INCONCLUSIVE", "UNAVAILABLE", "ERROR")
+VERDICTS = ("PASS", "NO_OVERLAP", "INCONCLUSIVE", "UNAVAILABLE", "UNORDERED", "ERROR")
 MIN_GENERATION_SECONDS = 0.05
 MAX_OVERLAP_RATIO = 0.25
 
@@ -31,6 +35,7 @@ class ProbeResult:
     dgemm_n: Optional[int] = None
     offloaded: Optional[bool] = None
     library_stream: Optional[str] = None
+    interop_directives: Optional[str] = None
     interop_available: Optional[bool] = None
     interop_rc: Optional[int] = None
     interop_fr_id: Optional[int] = None
@@ -43,6 +48,7 @@ class ProbeResult:
     stale_generations: Optional[int] = None
     bad_elements: Optional[int] = None
     first_stale: Optional[int] = None
+    stale_timed_generations: Optional[int] = None
     error: Optional[str] = None
     ordered: Optional[str] = None
 
@@ -67,6 +73,8 @@ def parse_probe_output(text: str) -> ProbeResult:
             result.offloaded = _flag(values[0])
         elif key == "library_stream":
             result.library_stream = values[0]
+        elif key == "interop_directives":
+            result.interop_directives = values[0]
         elif key == "interop_available":
             result.interop_available = _flag(values[0])
         elif key == "interop_rc":
@@ -84,6 +92,8 @@ def parse_probe_output(text: str) -> ProbeResult:
         elif key == "stale_generations_elements_first" and len(values) >= 3:
             (result.stale_generations, result.bad_elements,
              result.first_stale) = (int(v) for v in values[:3])
+        elif key == "stale_timed_generations":
+            result.stale_timed_generations = int(values[0])
         elif key == "error":
             result.error = " ".join(values)
         elif key == "ordered":
@@ -95,107 +105,154 @@ def _worst(verdicts: List[str]) -> str:
     return max(verdicts, key=VERDICTS.index)
 
 
-def _run_problem(result: ProbeResult, status: int, require_offload: bool) -> Optional[str]:
-    """Return why a run cannot be used, or None. Exit status 3 is handled by the caller."""
-    if status == 4 or result.error:
+def _settings(result: ProbeResult) -> Tuple[Optional[int], Optional[int], Optional[int]]:
+    return result.delay, result.generations, result.dgemm_n
+
+
+def _identity_problem(result: ProbeResult, form: str, stream: str) -> Optional[str]:
+    """Checks every run must pass, whatever its exit status."""
+    if result.error:
         return f"HIP/hipBLAS error: {result.error}"
-    if require_offload and result.offloaded is not True:
-        return "GPU offload was required"
-    expected = {0: "PASS", 1: "FAIL"}.get(status)
-    if expected is None or result.ordered != expected:
-        return f"exit status {status} does not match ordered {result.ordered}"
-    if result.stale_generations is None or result.join is None or result.enqueue is None:
-        return "missing result lines"
-    if (result.stale_generations > 0) != (result.ordered == "FAIL"):
-        return "stale count contradicts ordered"
+    if (result.form, result.stream_kind) != (form, stream):
+        return f"output is for {result.form} {result.stream_kind}"
+    if result.generations is None or result.generations < 2:
+        return "missing or invalid generation settings"
+    if result.offloaded is not True:
+        return "did not run on the GPU"
     return None
 
 
+def _unavailable_problem(result: ProbeResult, form: str) -> Optional[str]:
+    """Why an exit-3 run is not a valid 'interop unavailable' report, or None."""
+    if form == "sync":
+        return "exit status 3 from a form that does not use interop"
+    if result.interop_available is not False:
+        return "exit status 3 without an interop_available F report"
+    return None
+
+
+def _completed_problem(result: ProbeResult, status: int) -> Optional[str]:
+    """Why a run that finished the generation loop cannot be used, or None."""
+    expected = {0: "PASS", 1: "FAIL"}.get(status)
+    if expected is None or result.ordered != expected:
+        return f"exit status {status} does not match ordered {result.ordered}"
+    if (result.stale_generations is None or result.stale_timed_generations is None
+            or result.join is None or result.enqueue is None):
+        return "missing result lines"
+    if not (math.isfinite(result.enqueue) and math.isfinite(result.join)
+            and result.enqueue >= 0.0 and result.join > 0.0):
+        return f"invalid timings {result.enqueue} {result.join}"
+    if (result.stale_generations > 0) != (result.ordered == "FAIL"):
+        return "stale count contradicts ordered"
+    if not 0 <= result.stale_timed_generations <= result.stale_generations:
+        return "timed stale count contradicts total"
+    return None
+
+
+def _ratio(result: ProbeResult) -> float:
+    return result.enqueue / result.join
+
+
 def _judge_stream(stream: str, results: Dict[Tuple[str, str], ProbeResult],
-                  codes: Dict[Tuple[str, str], int], require_offload: bool,
-                  reasons: List[str]) -> str:
+                  codes: Dict[Tuple[str, str], int], reasons: List[str]) -> str:
     forms = [form for form in ALL_FORMS if (form, stream) in results]
     missing = [form for form in REQUIRED_FORMS if form not in forms]
     if missing:
         reasons.append(f"{stream}: missing forms {', '.join(missing)}")
         return "ERROR"
-    unavailable = [form for form in forms if codes[(form, stream)] == 3]
-    problems = []
+
+    problems, unavailable = [], []
     for form in forms:
-        if form in unavailable:
-            continue
-        problem = _run_problem(results[(form, stream)], codes[(form, stream)], require_offload)
+        result, status = results[(form, stream)], codes[(form, stream)]
+        problem = _identity_problem(result, form, stream)
+        if problem is None and status == 3:
+            problem = _unavailable_problem(result, form)
+            if problem is None:
+                unavailable.append(form)
+        elif problem is None:
+            problem = _completed_problem(result, status)
         if problem:
             problems.append(f"{stream} {form}: {problem}")
     if problems:
         reasons.extend(problems)
         return "ERROR"
-    if unavailable:
-        reasons.append(f"{stream}: interop unavailable in {', '.join(unavailable)}")
-        return "UNAVAILABLE"
 
-    stale = [form for form in forms if form not in CONTROLS
+    stale = [form for form in forms if form not in CONTROLS and form not in unavailable
              and results[(form, stream)].stale_generations > 0]
     if stale:
         reasons.append(f"{stream}: stale results in {', '.join(stale)}")
         return "UNORDERED"
+    if unavailable:
+        reasons.append(f"{stream}: interop unavailable in {', '.join(unavailable)}")
+        return "UNAVAILABLE"
+
+    shims = [form for form in forms if results[(form, stream)].interop_directives == "c_shim"]
+    if shims:
+        reasons.append(f"{stream}: interop directives issued from C (c_shim) in "
+                       f"{', '.join(shims)}")
 
     sync = results[("sync", stream)]
-    timed = max(1, (sync.generations or 2) - 1)
-    per_generation = sync.join / timed
+    per_generation = sync.join / (sync.generations - 1)
     if per_generation < MIN_GENERATION_SECONDS:
         reasons.append(f"{stream}: sync generation takes {per_generation:.3g} s, "
                        f"below {MIN_GENERATION_SECONDS} s; lengthen the delay")
         return "INCONCLUSIVE"
-    undetected = [form for form in CONTROLS if results[(form, stream)].stale_generations == 0]
+    undetected = [form for form in CONTROLS
+                  if results[(form, stream)].stale_timed_generations == 0]
     if undetected:
-        reasons.append(f"{stream}: controls not detected: {', '.join(undetected)}")
+        reasons.append(f"{stream}: controls not detected in generations 2 to "
+                       f"{sync.generations}: {', '.join(undetected)}")
         return "INCONCLUSIVE"
 
-    bridge = results[("bridge", stream)]
-    ratio = bridge.enqueue / bridge.join if bridge.join > 0 else 1.0
-    reasons.append(f"{stream}: bridge enqueue/join {ratio:.3f}, sync {sync.enqueue / sync.join:.3f}")
+    ratio = _ratio(results[("bridge", stream)])
+    note = f"{stream}: bridge enqueue/join {ratio:.3f}, sync {_ratio(sync):.3f}"
+    if ("bridge_per_call", stream) in results:
+        note += f", bridge_per_call {_ratio(results[('bridge_per_call', stream)]):.3f}"
+    reasons.append(note)
     if ratio > MAX_OVERLAP_RATIO:
         return "NO_OVERLAP"
     return "PASS"
 
 
-def judge(results: Dict[Tuple[str, str], ProbeResult], exit_codes: Dict[Tuple[str, str], int],
-          require_offload: bool = True) -> Tuple[str, List[str]]:
-    """Combine the runs of each stream kind into one verdict (the worst kind wins)."""
+def judge(results: Dict[Tuple[str, str], ProbeResult],
+          exit_codes: Dict[Tuple[str, str], int]) -> Tuple[str, List[str]]:
+    """Combine the runs of both stream kinds into one verdict (the worst kind wins)."""
     reasons: List[str] = []
-    streams = sorted({stream for (_, stream) in results} | {stream for (_, stream) in exit_codes})
-    if not streams:
-        return "ERROR", ["no runs"]
-    verdicts = [_judge_stream(stream, results, exit_codes, require_offload, reasons)
-                for stream in streams]
+    missing = [stream for stream in STREAMS
+               if not any(key[1] == stream for key in results)]
+    if missing:
+        return "ERROR", [f"missing stream kinds {', '.join(missing)}"]
+    settings = {_settings(result) for result in results.values()}
+    if len(settings) != 1:
+        return "ERROR", [f"runs used different delay/generations/dgemm_n: {sorted(map(str, settings))}"]
+    verdicts = [_judge_stream(stream, results, exit_codes, reasons) for stream in STREAMS]
     return _worst(verdicts), reasons
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--exe", required=True, type=Path)
-    parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--work-dir", required=True, type=Path, help="new or empty directory")
     parser.add_argument("--launcher", default="", help="command prefix, e.g. an srun line")
     parser.add_argument("--delay", type=int, default=20000)
     parser.add_argument("--generations", type=int, default=10)
     parser.add_argument("--dgemm-n", type=int, default=512)
-    parser.add_argument("--streams", default="blocking,nonblocking")
-    parser.add_argument("--forms", default=",".join(ALL_FORMS))
     parser.add_argument("--timeout", type=float, default=600.0)
-    parser.add_argument("--require-offload", action="store_true")
     args = parser.parse_args(argv)
 
+    if args.work_dir.exists() and any(args.work_dir.iterdir()):
+        parser.error(f"--work-dir {args.work_dir} is not empty")
     args.work_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, OMP_TARGET_OFFLOAD="MANDATORY")
     results: Dict[Tuple[str, str], ProbeResult] = {}
     codes: Dict[Tuple[str, str], int] = {}
-    for stream in args.streams.split(","):
-        for form in args.forms.split(","):
+    for stream in STREAMS:
+        for form in ALL_FORMS:
             command = shlex.split(args.launcher) + [
                 str(args.exe.resolve()), form, stream, str(args.delay), str(args.generations),
                 str(args.dgemm_n)]
             try:
-                run = subprocess.run(command, capture_output=True, text=True,
+                run = subprocess.run(command, capture_output=True, text=True, env=env,
                                      timeout=args.timeout, check=False)
                 text, status = run.stdout + run.stderr, run.returncode
             except subprocess.TimeoutExpired as exc:
@@ -207,7 +264,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"INTEROP_PROBE RUN {form} {stream} exit={status} "
                   f"ordered={results[(form, stream)].ordered}")
 
-    verdict, reasons = judge(results, codes, require_offload=args.require_offload)
+    verdict, reasons = judge(results, codes)
     for reason in reasons:
         print(f"INTEROP_PROBE NOTE {reason}")
     print(f"INTEROP_PROBE VERDICT {verdict}")

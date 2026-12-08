@@ -720,7 +720,7 @@ contains
            if (do_coulomb) then
               ! Use the same computed coupling, corrected totals and cv as the pruned EOS.
               ! Re-evaluating them here can round across a branch or the cutoff.
-              call actual_eos_cv(temp,den,abar,zbar,ye,coulomb_cv,plasg,p_temp,e_temp)
+              call evaluate_cv(temp,den,abar,zbar,ye,coulomb_cv,plasg,p_temp,e_temp)
               include_coulomb = .not. coulomb_cutoff(p_temp,e_temp)
            end if
            if (include_coulomb) then
@@ -1150,7 +1150,7 @@ contains
 
         ye    = state % y_e
 
-        call actual_eos_cv(temp,den,abar,zbar,ye,cv)
+        call evaluate_cv(temp,den,abar,zbar,ye,cv)
         call actual_eos_eta(temp,den,ye,etaele,detadt)
 
         state % cv     = cv
@@ -1251,7 +1251,17 @@ contains
     end subroutine actual_eos_eta
 
 
-    subroutine actual_eos_cv(temp,den,abar,zbar,ye,cv,coupling,corrected_pressure,corrected_energy)
+    subroutine actual_eos_cv(temp,den,abar,zbar,ye,cv)
+        implicit none
+        !XDIR XROUTINE_SEQ
+        real(dp), intent(in) :: temp,den,abar,zbar,ye
+        real(dp), intent(out) :: cv
+
+        call evaluate_cv(temp,den,abar,zbar,ye,cv)
+    end subroutine actual_eos_cv
+
+
+    subroutine evaluate_cv(temp,den,abar,zbar,ye,cv,coupling,corrected_pressure,corrected_energy)
 
         ! Calculate the specific heat at constant volume used for self-heating.
         ! The full EOS also uses the coupling and corrected totals to select
@@ -1484,7 +1494,7 @@ contains
         if (present(corrected_pressure)) corrected_pressure = p_temp
         if (present(corrected_energy)) corrected_energy = e_temp
 
-    end subroutine actual_eos_cv
+    end subroutine evaluate_cv
 
 
     pure logical function coulomb_cutoff(pressure,energy)

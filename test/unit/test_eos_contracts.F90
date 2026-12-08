@@ -333,6 +333,18 @@ Contains
     Real(dp) :: dtemp, drho, derivative(3)
     Type(eos_t) :: state(2,ncases), restored
     Integer :: mode, i, j
+    Abstract Interface
+      Subroutine cv_callback(temp,rho,abar,zbar,ye,cv)
+        Import dp
+        Implicit None
+        Real(dp), Intent(in) :: temp,rho,abar,zbar,ye
+        Real(dp), Intent(out) :: cv
+      End Subroutine cv_callback
+    End Interface
+    Procedure(cv_callback), Pointer :: evaluate
+
+    ! Applications can pass the public six-argument procedure as a callback.
+    evaluate => actual_eos_cv
 
     ! The fixture has already initialized the default provider. Check that
     ! the provider reads the disabled mode and no-argument EOS initialization restores the default.
@@ -349,7 +361,7 @@ Contains
         state(mode,i)%zbar = zbar
         state(mode,i)%y_e = ye
         Call actual_eos(eos_input_rt,state(mode,i))
-        Call actual_eos_cv(temp(i),rho(i),abar,zbar,ye,cv(mode,i))
+        Call evaluate(temp(i),rho(i),abar,zbar,ye,cv(mode,i))
         Call actual_eos_eta(temp(i),rho(i),ye,eta(mode,i),detadt(mode,i))
       EndDo
     EndDo

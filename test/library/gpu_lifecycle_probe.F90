@@ -3,6 +3,7 @@
 Program gpu_lifecycle_probe
   Use, Intrinsic :: iso_c_binding, Only: C_LOC, C_SIZEOF, C_PTR, C_NULL_PTR
   Use, Intrinsic :: iso_fortran_env, Only: output_unit
+  Use, Intrinsic :: ieee_arithmetic, Only: ieee_is_finite
   Use xnet_controls, Only: myid, nproc, tid, nthread
   Use xnet_gpu, Only: gpu_initialize, gpu_finalize, mydevice, &
     & device_is_present, dev_ptr, stream, stream_sync
@@ -25,7 +26,7 @@ Program gpu_lifecycle_probe
   Character(32) :: scenario
   Logical :: offloaded, missing_info
   Integer :: ierr, solve_info
-  Real(dp) :: residual, denominator
+  Real(dp) :: residual
 
   Call Get_Command_Argument(1,scenario)
   If ( scenario /= 'mapped' .and. scenario /= 'missing-info' ) Error Stop 'expected mapped or missing-info'
@@ -89,9 +90,9 @@ Program gpu_lifecycle_probe
 #endif
   Call gpu_finalize()
 
-  denominator = Maxval(Sum(Abs(matrix_original),Dim=2))*Maxval(Abs(rhs)) + Maxval(Abs(rhs_original))
-  residual = Maxval(Abs(Matmul(matrix_original,rhs(:,1)) - rhs_original)) / denominator
   If ( info(1) /= 0 .or. solve_info /= 0 ) Error Stop 'nonzero numerical factor or solve info'
-  If ( .not. (residual <= residual_limit) ) Error Stop 'mapped solve exceeds residual limit'
+  If ( .not. All(ieee_is_finite(rhs)) ) Error Stop 'nonfinite mapped solve result'
+  residual = Maxval(Abs(Matmul(matrix_original,rhs(:,1)) - rhs_original)) / Maxval(Abs(rhs_original))
+  If ( .not. ieee_is_finite(residual) .or. residual > residual_limit ) Error Stop 'mapped solve exceeds residual limit'
   Write(output_unit,'(a,es24.16)') 'GPU_LIFECYCLE_PROBE PASS residual ',residual
 End Program gpu_lifecycle_probe

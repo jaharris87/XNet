@@ -135,7 +135,7 @@ does in GPU builds.
 | `queue_taskwait` | device loops, `nowait depend(inout:q)` | `taskwait`, then plain update | production |
 | `queue_no_depend` | consumer `nowait` only | update with `depend(inout:q)` | negative control |
 | `queue_no_join` | device loops, `nowait depend(inout:q)` | plain update | negative control |
-| `host` | host arrays, device clause false, `nowait depend(inout:q)` | `taskwait` | production (`xnet_api` host path) |
+| `host` | host arrays, device clause false, `nowait depend(inout:q)`; per-element delay divided by the 4096 elements | `taskwait` | production (`xnet_api` host path) |
 | `host_no_join` | as `host` | none | negative control |
 | `lifetime` | a routine maps an automatic array and a local mask pointer, runs a delayed `nowait` kernel, releases the mapping with `nowait` and returns; the caller reuses the stack | `taskwait`, then update | production (local storage after return) |
 

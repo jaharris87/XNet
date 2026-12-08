@@ -137,18 +137,20 @@ Contains
       & bad_elements, first_stale, enqueue_time, join_time)
     ! The same producer and consumer on host arrays with the device clause false, as in the
     ! xnet_api routines that accept host arrays. OpenMP runs them as deferred host target tasks,
-    ! so the host must wait on the queue before it reads output.
+    ! so the host must wait on the queue before it reads output. The loops run on the host, where
+    ! the elements are not spread over a device, so the delay per element is divided by n.
     Use omp_lib, Only: omp_get_wtime
     Integer, Intent(in) :: ngen, delay
     Real(dp), Intent(inout) :: input(n), work(n), output(n), sink(n)
     Integer, Intent(out) :: stale_generations, bad_elements, first_stale
     Real(dp), Intent(out) :: enqueue_time, join_time
 
-    Integer :: g, i, k, nbad
+    Integer :: g, i, k, nbad, host_delay
     Real(dp) :: x, y, t0, t1, t2
     Logical :: use_device
 
     use_device = .false.
+    host_delay = Max(1, delay / n)
     stale_generations = 0
     bad_elements = 0
     first_stale = 0
@@ -164,7 +166,7 @@ Contains
       !XDIR XPRESENT(input,work,sink)
       Do i = 1, n
         x = 1.0_dp + Real(i,dp)*1.0e-6_dp
-        Do k = 1, delay
+        Do k = 1, host_delay
           x = sqrt(x + 1.0_dp)
         EndDo
         sink(i) = x
@@ -177,7 +179,7 @@ Contains
       Do i = 1, n
         y = work(i)
         x = 1.0_dp + y*1.0e-6_dp
-        Do k = 1, delay
+        Do k = 1, host_delay
           x = sqrt(x + 1.0_dp)
         EndDo
         sink(i) = sink(i) + x

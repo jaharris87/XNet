@@ -122,5 +122,73 @@ procedure, which is why `init_interop` is a module procedure.
 lacks them. `PROBE_INIT_PREFER` replaces the `init` modifier (default
 `prefer_type("hip")`) for compilers that spell it differently.
 
-GPU builds link `-L${ROCM_PATH}/lib -lhipblas -lamdhip64`. The exact Frontier
-lines for each compiler are recorded with the results.
+`PROBE_C_SHIM` replaces the three interop directives with calls into
+`interop_shim.c`, for compilers whose Fortran front end cannot express them.
+Build the shim with the C compiler of the same family, so one OpenMP runtime
+is linked and its `depend(inout: q[0])` names the same address as the
+Fortran `depend(inout:q)`.
+
+GPU builds link `-L${ROCM_PATH}/lib -lhipblas -lamdhip64`. On Frontier:
+
+```bash
+# CCE 21.0.4: the directives compile, but omp_lib lacks the interop query routines.
+ftn -O2 -fopenmp -DPROBE_OWN_INTEROP_API interop_probe.F90 \
+    -L${ROCM_PATH}/lib -lhipblas -lamdhip64 -o interop_probe
+```
+
+CCE 21.0.4 at `-O2` inlined `init_interop` at one call site and folded the
+object back to `omp_interop_none` after `interop init`, dropping the
+`targetsync` query; the object is `Volatile` for that reason.
+
+The amdflang path is not yet buildable (see Results). Its intended form,
+with `PROBE_PLAIN_TASKWAIT` replacing `taskwait depend(inout:q)` by a plain
+`taskwait`, is:
+
+```bash
+R=/opt/rocm-<version>
+$R/bin/amdclang -O2 -fopenmp --offload-arch=gfx90a -c interop_shim.c
+$R/bin/amdflang -O2 -fopenmp --offload-arch=gfx90a -cpp -DPROBE_OWN_INTEROP_API -DPROBE_C_SHIM \
+    -DPROBE_PLAIN_TASKWAIT interop_probe.F90 interop_shim.o -L$R/lib -lhipblas -lamdhip64 \
+    -o interop_probe
+```
+
+## Results
+
+### CCE 21.0.4 with ROCm 7.0.2 (Frontier, 2026-12-08)
+
+Job 6122123, frontier10265, one MI250X GCD (`srun -N1 -n1 -c7
+--gpus-per-task=1 --gpu-bind=closest`), `OMP_TARGET_OFFLOAD=MANDATORY`,
+`OMP_NUM_THREADS=1`. Modules: `PrgEnv-cray`, `cce/21.0.4`,
+`craype-accel-amd-gfx90a`, `rocm/7.0.2`, `hipfort/7.0.2`,
+`cray-hdf5-parallel/1.14.3.9`, `cray-python/3.12.12`. Ten generations,
+`dgemm_n=8192`; times are sums over generations 2 to 10.
+
+| delay | stream | `sync` enqueue / join (s) | `bridge` enqueue / join (s) | `bridge_no_in` stale | `bridge_no_out` stale | verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2,000,000 | blocking | 1.597 / 1.597 | 1.597 / 1.597 | 9 | 10 | `NO_OVERLAP` |
+| 2,000,000 | nonblocking | 1.597 / 1.597 | 1.597 / 1.597 | 9 | 10 | `NO_OVERLAP` |
+| 4,000,000 | blocking | 2.935 / 2.935 | 2.935 / 2.936 | 9 | 10 | `NO_OVERLAP` |
+| 4,000,000 | nonblocking | 2.935 / 2.935 | 2.935 / 2.936 | 9 | 10 | `NO_OVERLAP` |
+
+- `interop init` succeeds (`rc 0`, foreign runtime id 5, HIP). The
+  `targetsync` handle is the HIP null stream.
+- The bridge orders the work, and both controls return stale generations, so
+  the order comes from the handoff and not from the delays.
+- The host waits: `bridge` submits as slowly as `sync`. With `bridge_no_out`
+  the host submits about 0.03 s per generation before the results are ready,
+  which is the library time, so the wait is inside
+  `interop use ... depend(inout:q) nowait`, until the queue reaches that point.
+- `bridge_per_call` is also ordered and also waits.
+
+### amdflang (Frontier, compile only, 2026-12-08)
+
+| Compiler | Outcome |
+| --- | --- |
+| ROCm 7.0.2 amdflang (flang-new 20) | `interop` does not parse |
+| ROCm 7.2.0 amdflang (flang 22) | `depend` rejected on `interop use`/`destroy`; `interop` not lowered; `taskwait depend` not lowered; `nowait` target with privatization not lowered |
+| ROCm 7.14.1 and 10.0.0 amdflang (flang 23) | as 7.2.0, except the last; `depend` on `target update` not lowered |
+| AFAR 24.4.0 (`therock-afar-24.4.0-multiarch-10.3.0-a71da8f`, flang 24) | `nowait` rejected on the begin directive of `target teams distribute parallel do` |
+
+`amdclang` from ROCm 7.2.0, 7.14.1 and 10.0.0 compiles and links
+`interop use(obj) depend(inout: q[0]) nowait`, so `interop_shim.c` is ready
+for a Fortran front end that can build the rest of the probe.

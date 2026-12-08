@@ -245,8 +245,6 @@ Contains
     hc = C_LOC( pc )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -435,8 +433,6 @@ Contains
     hc = C_LOC( pc )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -545,8 +541,6 @@ Contains
     hc = C_LOC( pc )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -738,8 +732,6 @@ Contains
     hxy = C_LOC( pxy )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -1118,8 +1110,6 @@ Contains
     hinfo = C_LOC( pinfo )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -1363,8 +1353,6 @@ Contains
     hinfo = C_LOC( pinfo )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -1494,8 +1482,6 @@ Contains
     hinfo = C_LOC( pinfo )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -1632,8 +1618,6 @@ Contains
     hinfo = C_LOC( pinfo )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 
@@ -1741,8 +1725,6 @@ Contains
     hinfo = C_LOC( pinfo )
 
 #if defined(XNET_OMP_OL)
-    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
-    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
     !$omp taskwait depend(inout:gpu_queue)
 #endif
 

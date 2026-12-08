@@ -68,13 +68,6 @@
 #define XDECLARE_ALLOC(...) declare target link(__VA_ARGS__)
 #define XROUTINE_SEQ       declare target
 #define XROUTINE_VECTOR    declare target
-! An OpenACC async queue maps to OpenMP target tasks that share one dependence
-! locator, the queue variable: asynchronous constructs become deferred target
-! tasks in issue order; a synchronous update with a wait clause waits for the
-! earlier tasks on the locator; a standalone wait also joins only that queue.
-! Join queued work before mapped routine-local storage goes out of scope.
-! Vendor-library streams are ordered separately.
-! Pass a variable, not a literal, as N, and use XWAIT_QUEUE for a standalone wait.
 #define XASYNC(N)          nowait depend(inout:N)
 #define XWAIT(N)           depend(inout:N)
 #define XWAIT_QUEUE(N)     taskwait depend(inout:N)

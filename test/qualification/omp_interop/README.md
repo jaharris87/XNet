@@ -67,6 +67,37 @@ host has the result.
 | 3 | interop unavailable: no object, or no `targetsync` stream |
 | 4 | a HIP or hipBLAS call returned an error |
 
+## Runner and verdict
+
+`run_interop_probe.py` runs each form in its own process for each stream
+kind, keeps the raw output in `--work-dir`, and prints
+`INTEROP_PROBE VERDICT <verdict>` last:
+
+```bash
+python3 test/qualification/omp_interop/run_interop_probe.py \
+    --exe "$BUILD/interop_probe" --work-dir "$RUN_DIR/interop" \
+    --launcher "srun -N1 -n1 -c7 --gpus-per-task=1 --gpu-bind=closest" \
+    --delay D --generations 10 --dgemm-n N --require-offload
+```
+
+For each stream kind, the first rule that applies gives the verdict; the
+combined verdict is the worst over the stream kinds, in the order
+`PASS < NO_OVERLAP < UNORDERED < INCONCLUSIVE < UNAVAILABLE < ERROR`.
+
+| Verdict | Rule |
+| --- | --- |
+| `ERROR` | a required form is missing; a HIP/hipBLAS error; exit status, `ordered` and stale counts disagree; or `offloaded F` with `--require-offload` |
+| `UNAVAILABLE` | a `bridge*` form exited 3 |
+| `UNORDERED` | `sync`, `bridge` or `bridge_per_call` returned a stale generation |
+| `INCONCLUSIVE` | a timed `sync` generation took under 0.05 s, or a control returned no stale generation |
+| `NO_OVERLAP` | `bridge` enqueue time is over 0.25 of its join time |
+| `PASS` | none of the above |
+
+Choose the delays so that the producer takes longer than the library work
+and the library work takes clearly longer than a kernel launch. Then
+`bridge_no_in` copies `x` before the producer writes it, and
+`bridge_no_out` starts the consumer before the copy ends.
+
 ## Builds
 
 Local build without ROCm, with host stand-ins for HIP and hipBLAS. Only the

@@ -419,7 +419,7 @@ sequence; a GPU build copies the broadcast data to each rank's own device
 after the broadcasts. Build with the MPI compiler wrapper selected by
 `FC_MPI` and `LDR_MPI` (for GNU, `mpifort`; the Cray `ftn` wrapper on HPE Cray
 systems); `xnet-config.mk` then exports that wrapper as `XNET_FC` and
-`XNET_LDR`. For a GPU build, add `MPI_MODE=ON` to the
+`XNET_LDR`. For a GPU build, change `MPI_MODE=OFF` to `MPI_MODE=ON` in the
 [GPU build command](#gpu-builds-and-resources). A CPU build is:
 
 ```sh

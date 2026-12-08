@@ -570,6 +570,7 @@ Contains
     ! On the I/O rank, optionally preprocess nuclear data, then check the files needed for network
     ! initialization. Broadcasting the status also holds the other MPI ranks until preprocessing
     ! is finished, and every rank returns the same status and message.
+    ! The broadcast uses a fixed-length buffer, since callers may declare message with different lengths.
     ! Preprocessing writes data_dir; the host must arrange exclusive access to that directory.
     !-----------------------------------------------------------------------------------------------
     Use xnet_controls, Only: lun_stdout
@@ -582,19 +583,21 @@ Contains
     Character(10), Parameter :: ascii_files(3) = [Character(10) :: 'sunet', 'netwinv', 'netsu']
     Character(10), Parameter :: required_files(5) = &
       & [Character(10) :: 'sunet', 'netwinv', 'nets3', 'nets4', 'match_data']
+    Character(512) :: buffer
 
     ierr = xnet_success
-    message = ' '
+    buffer = ' '
     If ( parallel_IOProcessor() ) Then
       If ( controls%iprocess > 0 ) Then
-        Call check_network_files(controls%data_dir,ascii_files,ierr,message)
+        Call check_network_files(controls%data_dir,ascii_files,ierr,buffer)
         If ( ierr == xnet_success ) &
           & Call net_preprocess(lun_stdout,controls%data_dir,controls%data_dir,show_progress=controls%idiag >= 0)
       EndIf
-      If ( ierr == xnet_success ) Call check_network_files(controls%data_dir,required_files,ierr,message)
+      If ( ierr == xnet_success ) Call check_network_files(controls%data_dir,required_files,ierr,buffer)
     EndIf
     Call parallel_bcast(ierr)
-    Call parallel_bcast(message)
+    Call parallel_bcast(buffer)
+    message = buffer
     Return
   End Subroutine prepare_data_files
 
@@ -640,13 +643,15 @@ Contains
     !-----------------------------------------------------------------------------------------------
     ! Give every MPI rank the largest status over all ranks, so all ranks take the same branch.
     ! A rank whose own status was success names the lowest failing rank in its message.
-    ! Without MPI the status and message are unchanged.
+    ! Without MPI the status and message are unchanged. The text is written to a local buffer,
+    ! so a short caller message is truncated instead of causing a write error.
     !-----------------------------------------------------------------------------------------------
     Use xnet_parallel, Only: parallel_reduce, parallel_myproc, parallel_nprocs, MPI_MAX, MPI_MIN
     Implicit None
     Integer, Intent(inout) :: ierr
     Character(*), Intent(inout) :: message
     Integer :: worst, rank, failed_rank
+    Character(512) :: buffer
 
     Call parallel_reduce(worst,ierr,MPI_MAX)
     If ( worst == xnet_success ) Return
@@ -655,7 +660,10 @@ Contains
     rank = parallel_nprocs()
     If ( ierr /= xnet_success ) rank = parallel_myproc()
     Call parallel_reduce(failed_rank,rank,MPI_MIN)
-    If ( ierr == xnet_success ) Write(message,'(a,i0)') 'XNet call failed on MPI rank ',failed_rank
+    If ( ierr == xnet_success ) Then
+      Write(buffer,'(a,i0)') 'XNet call failed on MPI rank ',failed_rank
+      message = buffer
+    EndIf
     ierr = worst
     Return
   End Subroutine combine_status

@@ -38,7 +38,7 @@ Program mpi_consumer
   Type(xnet_gpu_t) :: gpu_context
   Integer :: ierr, mpi_ierr, provided, rank, nranks, iprocess, expected_status, out, i, j
   Integer :: fault_rank
-  Logical :: fault_ok
+  Logical :: fault_ok, calls_ok
   Integer :: status_min, status_max, after_sum
   Integer :: ids(4,lanes), counters(5,lanes)
   Character(256) :: data_dir, prefix, arg, filename, root_dir, other_dir, work_dir
@@ -103,6 +103,7 @@ Program mpi_consumer
   controls%t9nse = 11.0_dp
 
   fault_ok = .true.
+  calls_ok = .true.
   If ( fault_rank >= 0 ) Then
     gpu_context = xnet_gpu_t()
     If ( rank == fault_rank ) gpu_context%device = 1000
@@ -135,6 +136,7 @@ Program mpi_consumer
     Call xnet_burn_batch(1.0e-3_dp,active,ids,density,temperature,ye,x,restart,loss,counters, &
       & timing,ierr,message)
     Write(out,'(a,i0,1x,a)') 'BURN ',ierr,Trim(message)
+    calls_ok = calls_ok .and. ierr == xnet_success
     Do j = 1, lanes
       Write(out,'(a,1x,i0,4(1x,es26.17e3),5(1x,i0))') &
         & 'ZONE',j,temperature(j),ye(j),restart(j),loss(j),counters(:,j)
@@ -142,6 +144,7 @@ Program mpi_consumer
     EndDo
     Call xnet_nse_composition(1.0e7_dp,9.0e9_dp,0.49_dp,nse,ierr,message)
     Write(out,'(a,i0,1x,a)') 'NSE ',ierr,Trim(message)
+    calls_ok = calls_ok .and. ierr == xnet_success
     Write(out,'(a,*(1x,es26.17e3))') 'NSE_X',nse
     Call xnet_finalize(ierr,message)
     Write(out,'(a,i0,1x,a)') 'FINALIZE ',ierr,Trim(message)
@@ -150,8 +153,9 @@ Program mpi_consumer
   ! The application's MPI must still work after XNet finalization.
   Call MPI_Allreduce(1,after_sum,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD,mpi_ierr)
   Write(out,'(a,1x,i0,1x,i0)') 'MPI_AFTER_FINALIZE',mpi_ierr,after_sum
-  ! After a successful initialization, ierr holds the finalization status.
-  If ( fault_ok .and. status_min == expected_status .and. status_max == expected_status .and. &
+  ! After a successful initialization, ierr holds the finalization status and
+  ! calls_ok records whether the burn and the NSE query succeeded.
+  If ( fault_ok .and. calls_ok .and. status_min == expected_status .and. status_max == expected_status .and. &
     & after_sum == nranks .and. ( expected_status /= xnet_success .or. ierr == xnet_success ) ) Then
     Write(out,'(a)') 'RESULT PASS'
   Else

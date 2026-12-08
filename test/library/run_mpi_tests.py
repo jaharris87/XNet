@@ -22,6 +22,8 @@ TABLE = ROOT / "tools/starkiller-helmholtz/helm_table.dat"
 ASCII_FILES = ("sunet", "netwinv", "netsu", "netweak")
 PREPROCESSED_FILES = ("nets3", "nets4", "match_data", "net_desc")
 XNET_INVALID = 1
+MISSING_MESSAGE = f"INIT {XNET_INVALID} Missing network file: sunet"
+DEVICE_MESSAGE = f"FAULT_INIT {XNET_INVALID} Supplied GPU device does not match the current application device"
 TIMEOUT = 120
 
 
@@ -164,6 +166,12 @@ def main() -> None:
         same_results("one-rank preprocessing", first, reference, args.gpu)
         print("PASS one-rank results match the MPI_MODE=OFF library"
               + (" within the GPU limits" if args.gpu else ""), flush=True)
+    # The reference must hold a successful burn of both zones, NSE query and finalization.
+    kinds = [line.split()[0] for line in reference]
+    statuses = [line.split() for line in reference if line.split()[0] in ("BURN", "NSE", "FINALIZE")]
+    if statuses != [["BURN", "0"], ["NSE", "0"], ["FINALIZE", "0"]] or \
+            kinds.count("ZONE") != 2 or kinds.count("X") != 2 or kinds.count("NSE_X") != 1:
+        raise RuntimeError(f"reference results are incomplete or failed: {reference[:1]} ...")
 
     for ranks in rank_counts:
         # Every rank sees the same preprocessed files.
@@ -184,8 +192,10 @@ def main() -> None:
         hidden = work / f"root-missing-np{ranks}"
         visible_inputs(hidden, network)
         records = launch(args, executable, ranks, empty, hidden, 0, XNET_INVALID, work / f"root-missing-np{ranks}")
-        if len({record["init"] for record in records}) != 1:
-            raise RuntimeError(f"root-missing np={ranks}: ranks returned different status or message")
+        # Every rank reports rank 0's failure, for the intended reason.
+        for rank, record in enumerate(records):
+            if record["init"].rstrip() != MISSING_MESSAGE:
+                raise RuntimeError(f"root-missing np={ranks}: rank {rank} reported {record['init']!r}")
         print(f"PASS np={ranks}: rank 0 missing file reported on every rank: {records[0]['init']}", flush=True)
 
         if args.gpu and ranks > 1:
@@ -198,8 +208,9 @@ def main() -> None:
                              fault_rank=fault)
             same_results(f"gpu-fault np={ranks}", records, reference, args.gpu)
             expected = f"FAULT_INIT {XNET_INVALID} XNet call failed on MPI rank {fault}"
-            for rank, record in enumerate(records[:fault]):
-                if record["fault"] != expected:
+            for rank, record in enumerate(records):
+                wanted = DEVICE_MESSAGE if rank == fault else expected
+                if record["fault"].rstrip() != wanted:
                     raise RuntimeError(f"gpu-fault np={ranks}: rank {rank} reported {record['fault']!r}")
             print(f"PASS np={ranks}: GPU setup failure on rank {fault} returned on every rank; "
                   f"{records[fault]['fault']}; reinitialization succeeded", flush=True)

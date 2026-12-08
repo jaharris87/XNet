@@ -77,6 +77,10 @@ CPP_INCLUDE_FLAGS := -I$(SOURCE_DIR) $(sort $(addprefix -I,$(dir $(SOURCE_FREE_S
   $(EOS_FREE_SRC) $(SOLVER_FREE_SRC) $(GPU_FREE_SRC)))) \
   $(filter -I%,$(FFLAGS) $(F90FLAGS) $(LAPACK_INC) $(SOLVER_INC)) $(MPI_INCLUDE_FLAGS)$(if $(EOS_MODULE_FLAGS), $(EOS_MODULE_FLAGS))
 CPP_DEFINITION_FLAGS := $(filter -D% -U%,$(FFLAGS) $(F90FLAGS)) $(GPU_DEFINES)
+# The same backends that compile the sparse-index reader require its input in libxnet.
+ifneq ($(SPARSE_SRC),)
+  CPP_DEFINITION_FLAGS += -DXNET_REQUIRE_SPARSE_IND
+endif
 CPP_EFFECTIVE_FLAGS := -P -C -nostdinc $(CPP_INCLUDE_FLAGS) $(CPP_DEFINITION_FLAGS)
 ifneq ($(filter CCE CRAY,$(PE_ENV)),)
   ifeq ($(OPENMP_OL_MODE),ON)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check API preprocessing progress separately from warnings, errors and data files."""
+"""Check API preprocessing progress and the required generated network files."""
 import argparse
 import subprocess
 import tempfile
@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--consumer", type=Path, required=True)
     parser.add_argument("--net-setup", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--matrix-solver", choices=("dense", "MA48", "PARDISO_MKL"), required=True)
     args = parser.parse_args()
     consumer, setup = (str(p.resolve(strict=True)) for p in (args.consumer, args.net_setup))
     root = Path(__file__).resolve().parents[2]
@@ -74,6 +75,17 @@ def main():
             products.append({name: (data / name).read_bytes() for name in GENERATED})
         require(products[0] == products[1] == products[2], f"verbosity changed generated data: {mutation}")
         print(f"PASS {mutation}: standalone/verbose/quiet output policy; all {len(GENERATED)} products identical", flush=True)
+
+    case = work / "normal-quiet_preprocess"
+    sparse_index = case / "Data_alpha" / "sparse_ind"
+    sparse_index.unlink()
+    sparse = args.matrix_solver != "dense"
+    mode = "missing_sparse_ind" if sparse else "prepared"
+    marker = "MISSING_SPARSE_IND_CHECKS_PASSED" if sparse else "PREPROCESS_MODE_CHECKS_PASSED"
+    result, output = run([consumer, "Data_alpha", mode], case, case / "missing-sparse-ind.log")
+    require(result.returncode == 0 and marker in output, f"wrong missing sparse_ind behavior: {case}")
+    require(not sparse_index.exists(), "iprocess=0 recreated sparse_ind")
+    print(f"PASS {args.matrix_solver}: prepared network with sparse_ind removed", flush=True)
 
     case, data, inputs = prepare("quiet-error", "truncated")
     result, output = run([consumer, "Data_alpha", "quiet_preprocess"], case, case / "process.log")

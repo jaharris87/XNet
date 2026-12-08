@@ -332,7 +332,8 @@ test host-openmp-test: all quickstart-test
 .PHONY: preprocess-progress-test
 preprocess-progress-test: $(BUILD_DIR)/preprocess_consumer
 	python3 run_preprocess_progress_tests.py --consumer $(BUILD_DIR)/preprocess_consumer \
-	  --net-setup $(dir $(XNET_ARCHIVE))../bin/net_setup --work-dir $(BUILD_DIR)/preprocess-progress-runs
+	  --net-setup $(dir $(XNET_ARCHIVE))../bin/net_setup --work-dir $(BUILD_DIR)/preprocess-progress-runs \
+	  --matrix-solver $(XNET_MATRIX_SOLVER)
 
 test: preprocess-progress-test
 

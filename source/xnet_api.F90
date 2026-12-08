@@ -596,6 +596,9 @@ Contains
           & Call net_preprocess(lun_stdout,controls%data_dir,controls%data_dir,show_progress=controls%idiag >= 0)
       EndIf
       If ( ierr == xnet_success ) Call check_network_files(controls%data_dir,required_files,ierr,buffer)
+#ifdef XNET_REQUIRE_SPARSE_IND
+      If ( ierr == xnet_success ) Call check_network_files(controls%data_dir,['sparse_ind'],ierr,buffer)
+#endif
     EndIf
     Call parallel_bcast(ierr)
     Call parallel_bcast(buffer)

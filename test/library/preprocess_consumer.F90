@@ -30,6 +30,13 @@ Program preprocess_consumer
       If ( filename == 'verbose_preprocess' ) controls%idiag = 0
     EndIf
     Call xnet_initialize(controls,network,ierr,message)
+    If ( filename == 'missing_sparse_ind' ) Then
+      Call check(ierr == xnet_invalid,'missing sparse_ind returns invalid status')
+      Call check(Trim(message) == 'Missing network file: sparse_ind','missing sparse_ind diagnostic')
+      Call check(.not. Allocated(network%names),'missing sparse_ind returns no network metadata')
+      Write(*,'(a)') 'MISSING_SPARSE_IND_CHECKS_PASSED'
+      Stop
+    EndIf
     Call check(ierr == xnet_success,'prepared network initialization')
     Call xnet_finalize(ierr,message)
     Call check(ierr == xnet_success,'prepared network finalization')

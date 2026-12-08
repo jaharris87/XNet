@@ -247,10 +247,6 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYOUT(ye,ytot,abar,zbar,z2bar,zibar) &
     !XDIR XDELETE(mask,y,xext,aext,zext)
-#if defined(XNET_OMP_OL)
-    ! Finish tasks that use routine-local mappings before returning.
-    !$omp taskwait depend(inout:gpu_queue)
-#endif
 
     Return
   End Subroutine y_moment_vector

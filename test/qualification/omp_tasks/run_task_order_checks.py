@@ -50,8 +50,9 @@ VARIANTS = {
     "host_no_join": ["-DPROBE_HOST", "-DPROBE_NO_JOIN"],
     "lifetime": ["-DPROBE_LIFETIME"],
     "lifetime_no_join": ["-DPROBE_LIFETIME", "-DPROBE_NO_JOIN"],
+    "alias": ["-DPROBE_ALIAS"],
 }
-ORDERED_VARIANTS = ["sync", "queue", "queue_taskwait", "host", "lifetime"]
+ORDERED_VARIANTS = ["sync", "queue", "queue_taskwait", "host", "lifetime", "alias"]
 # A negative control is informative only if its production form ordered correctly in that mode.
 CONTROL_REFERENCE = {"queue_no_depend": "queue", "queue_no_join": "queue",
                      "host_no_join": "host", "lifetime_no_join": "lifetime"}
@@ -469,6 +470,125 @@ def boundary_problems(omp_texts):
     return problems
 
 
+# Routines that may return with queued work whose only routine-local mapping is the mask pointer
+# aliasing mask_in or lzactive (issue 304). They rely on the compiler capturing that mapping when
+# the task is enqueued; the probe's alias form checks this on the qualified compiler.
+PENDING_RETURNS = {
+    "xnet_abundances.F90": ("y_moment_vector",),
+    "xnet_conditions.F90": ("t9rhofind_vector",),
+    "xnet_data.F90": ("benuc_vector", "partf"),
+    "xnet_eos.F90": ("eos_interface_vector", "eos_screen_vector", "salpeter_ratio_vector"),
+    "xnet_integrate.F90": ("update_iweak", "update_eos", "yderiv"),
+    "xnet_jacobian_dense.F90": ("jacobian_build", "jacobian_bksub"),
+    "xnet_nnu.F90": ("nnu_rate",),
+    "xnet_screening.F90": ("screening",),
+}
+MASK_TARGETS = {"mask_in", "lzactive"}
+
+
+def top_level_items(text):
+    """Split text at commas outside parentheses."""
+    items, depth, current = [], 0, ""
+    for char in text:
+        depth += (char == "(") - (char == ")")
+        if char == "," and depth == 0:
+            items.append(current.strip())
+            current = ""
+        else:
+            current += char
+    return items + [current.strip()] if current.strip() else items
+
+
+def map_names(statement):
+    """Names in the map clauses of one directive statement."""
+    names, start = [], 0
+    while (index := statement.find("map(", start)) >= 0:
+        end = matching_paren(statement, index + 3)
+        body = statement[index + 4:end]
+        body = body.split(":", 1)[1] if re.match(r"\s*\w+\s*:", body) else body
+        names += [re.match(r"\w+", item).group(0) for item in top_level_items(body) if item]
+        start = end
+    return names
+
+
+def routine_records(text):
+    """Return [(routine, dummies, declarations, statements)] for top-level routines in text."""
+    records, depth, current = [], 0, None
+    for _, kind, statement in code_statements(text.lower()):
+        if kind == "code" and re.match(r"end\s*(subroutine|function)\b", statement):
+            depth = max(depth - 1, 0)
+            if depth == 0 and current is not None:
+                records.append(current)
+                current = None
+            continue
+        start = re.match(r"(?:[\w(),*=]+\s+)*(?:subroutine|function)\s+(\w+)\s*(?:\(([^)]*)\))?", statement) \
+            if kind == "code" else None
+        if start:
+            depth += 1
+            if depth == 1:
+                dummies = {name.strip() for name in (start.group(2) or "").split(",") if name.strip()}
+                current = (start.group(1), dummies, {}, [])
+            continue
+        if current is None or depth != 1:
+            continue
+        if kind == "code" and "::" in statement and not statement.startswith(("if", "do", "where")):
+            attributes, entities = statement.split("::", 1)
+            for item in top_level_items(entities):
+                name = re.match(r"\w+\s*(\()?", item)
+                if name:
+                    shape = ",dimension" if name.group(1) else ""
+                    current[2][re.match(r"\w+", item).group(0)] = attributes.replace(" ", "") + shape
+        current[3].append((kind, statement))
+    return records
+
+
+def lifetime_problems(omp_texts, allowed=None):
+    """Require a queue join before return in routines that map routine-local storage.
+
+    A routine listed in allowed may return with queued work if its only mapped local is the
+    mask pointer, declared Logical, Pointer and pointed only at mask_in or lzactive, and every
+    other local array appears in a private clause.
+    """
+    allowed = PENDING_RETURNS if allowed is None else allowed
+    problems = []
+    for name, text in sorted(omp_texts.items()):
+        for routine, dummies, declarations, statements in routine_records(text):
+            locals_ = {local for local, attributes in declarations.items()
+                       if local not in dummies and "parameter" not in attributes}
+            mapped, last_exit = [], None
+            for index, (kind, statement) in enumerate(statements):
+                if kind == "omp" and statement.startswith(("target enter data", "target exit data")):
+                    mapped += [item for item in map_names(statement) if item in locals_ and item not in mapped]
+                    if statement.startswith("target exit data") and "nowait" in statement.split():
+                        last_exit = index
+            if not mapped or last_exit is None:
+                continue
+            # A join after the end of the branch holding the release still precedes any later work.
+            following = next((statement for _, statement in statements[last_exit + 1:]
+                              if not re.fullmatch(r"end\s*if", statement)), "")
+            if following.startswith("taskwait " + QUEUE_DEPEND):
+                continue
+            if routine not in allowed.get(name, ()):
+                problems.append(f"{name}: {routine}: routine-local mapping released without a join")
+                continue
+            problems += [f"{name}: {routine}: local {local} mapped in a routine returning with work pending"
+                         for local in mapped if local != "mask"]
+            targets = {match.group(1) for kind, statement in statements if kind == "code"
+                       for match in re.finditer(r"(?:^|[\s)])mask\s*=>\s*(\w+)", statement)}
+            if "mask" in mapped:
+                attributes = declarations.get("mask", "")
+                if not ("logical" in attributes and "pointer" in attributes) or not targets <= MASK_TARGETS:
+                    problems.append(f"{name}: {routine}: mask may alias routine-local storage")
+            # Kernels left queued must not reference shared copies of other local arrays.
+            private = {item.strip() for kind, statement in statements if kind == "omp"
+                       for clause in re.findall(r"(?:first)?private\(([^)]*)\)", statement)
+                       for item in clause.split(",")}
+            problems += [f"{name}: {routine}: local array {local} used in kernels without a private clause"
+                         for local in sorted(locals_ - private - set(mapped) - targets - {"mask"})
+                         if "dimension" in declarations[local]]
+    return problems
+
+
 def directive_checks(args, work):
     """Inspect the production directives and reject the scratch negative controls."""
     source_dir = ROOT / "source"
@@ -476,7 +596,7 @@ def directive_checks(args, work):
     failures = 0
     omp_texts, acc_texts = preprocess_tree(args, source_dir, work, "production")
     counts, problems = queue_counts(omp_texts, acc_texts, explicit)
-    problems += boundary_problems(omp_texts) + order_problems(omp_texts)
+    problems += boundary_problems(omp_texts) + order_problems(omp_texts) + lifetime_problems(omp_texts)
     baseline = set(problems)
     failures += bool(problems)
     summary = " ".join(f"{k}={v}" for k, v in counts.items()) + f" explicit_taskwaits={explicit}"
@@ -490,6 +610,14 @@ def directive_checks(args, work):
     linalg = (source_dir / "xnet_linalg.F90").read_text()
     api = (source_dir / "xnet_api.F90").read_text()
     jacobian = (source_dir / "xnet_jacobian_dense.F90").read_text()
+    ffn = (source_dir / "xnet_ffn.F90").read_text()
+    screening = in_routine((source_dir / "xnet_screening.F90").read_text(), "Subroutine screening(",
+                           "    Logical, Pointer :: mask(:)\n",
+                           "    Logical, Pointer :: mask(:)\n    Logical, Target :: mask_local(nzbatchmx)\n",
+                           "mask => lzactive", "mask => mask_local")
+    routine = screening.index("Subroutine screening(")
+    if "!$omp taskwait" in screening[routine:screening.index("End Subroutine screening", routine)]:
+        screening = drop_taskwait(screening, "Subroutine screening(")
     data = (source_dir / "xnet_data.F90").read_text()
     async_line = "#define XASYNC(N)          nowait depend(inout:N)"
     wait_update = re.search(r"!XDIR XUPDATE XWAIT\(gpu_queue\) &", integrate)
@@ -513,6 +641,13 @@ def directive_checks(args, work):
         "no_warning_join": {"xnet_integrate.F90": in_routine(
             integrate, "Subroutine update_iweak(", "    !XDIR XWAIT_QUEUE(gpu_queue)\n", "")},
         "no_lifetime_join": {"xnet_integrate.F90": drop_taskwait(integrate, "Subroutine cross_sect(")},
+        "ffn_no_join": {"xnet_ffn.F90": drop_taskwait(ffn, "Subroutine ffn_rate(")},
+        "alias_retarget": {"xnet_screening.F90": screening},
+        "screening_local_map": {"xnet_screening.F90": in_routine(
+            (source_dir / "xnet_screening.F90").read_text(), "Subroutine screening(",
+            "    Logical, Pointer :: mask(:)\n", "    Logical, Pointer :: mask(:)\n    Real(dp) :: scratch_local(nzbatchmx)\n",
+            "    !XDIR XCOPYIN(mask)\n", "    !XDIR XCOPYIN(mask) XCREATE(scratch_local)\n",
+            "    !XDIR XDELETE(mask)\n", "    !XDIR XDELETE(mask,scratch_local)\n")},
         "late_gg_join": {"xnet_data.F90": in_routine(
             data, "Subroutine nuclear_data_finalize", "      !XDIR XWAIT_QUEUE(gpu_queue)\n      Deallocate (gg,dlngdt9)",
             "      Deallocate (gg,dlngdt9)\n      !XDIR XWAIT_QUEUE(gpu_queue)")},
@@ -525,6 +660,9 @@ def directive_checks(args, work):
             "    !XDIR XWAIT_QUEUE(gpu_queue)\n",
             "      !XDIR XWAIT_QUEUE(gpu_queue)\n    EndIf\n")},
     }
+    # The retargeted screening mask is checked as if screening were allowed to return with queued work.
+    allowed = {"alias_retarget": {**PENDING_RETURNS, "xnet_screening.F90": PENDING_RETURNS.get(
+        "xnet_screening.F90", ()) + ("screening",)}}
     for name, replacements in mutants.items():
         scratch = work / f"scratch-{name}"
         scratch.mkdir(exist_ok=True)
@@ -533,12 +671,16 @@ def directive_checks(args, work):
         omp_texts, acc_texts = preprocess_tree(args, scratch, work, f"mutant-{name}")
         # Count the scratch tree's own library taskwaits so only the ordering checks can reject it.
         _, problems = queue_counts(omp_texts, acc_texts, explicit_taskwait_count(scratch))
-        problems = [problem for problem in problems + boundary_problems(omp_texts) + order_problems(omp_texts) if problem not in baseline]
+        problems = [problem for problem in problems + boundary_problems(omp_texts) + order_problems(omp_texts)
+                    + lifetime_problems(omp_texts, allowed.get(name)) if problem not in baseline]
         expected_problem = {
             "no_map_join": "device mapping lookup without a queue join",
             "no_diag_join": "LU diagnostic transfer without a stream join",
             "no_warning_join": "host warning reduction read without a queue join",
             "no_lifetime_join": "local mapping release not joined before return",
+            "ffn_no_join": "routine-local mapping released without a join",
+            "alias_retarget": "mask may alias routine-local storage",
+            "screening_local_map": "local scratch_local mapped in a routine returning with work pending",
             "late_gg_join": "mapped arrays deallocated before a queue join",
             "late_loss_join": "mapped loss storage deallocated before a queue join",
         }.get(name)
@@ -581,6 +723,15 @@ def probe_result(run, variant, mode, args):
         ordered, status = "FAIL", 1
     else:
         raise ValueError("contradictory stale counts")
+    if form == "alias":
+        try:
+            lost, leaked = map(int, fields.get("mapping_lost_leaked", "").split())
+        except ValueError as error:
+            raise ValueError("missing or malformed mapping counts") from error
+        if not (0 <= lost <= args.generations and 0 <= leaked <= 1):
+            raise ValueError("missing or malformed mapping counts")
+        if lost or leaked:
+            ordered, status = "FAIL", 1
     if fields.get("ordered") != ordered or run.returncode != status:
         raise ValueError(f"observations require {ordered} and exit {status}, got exit {run.returncode}")
     return fields, ordered

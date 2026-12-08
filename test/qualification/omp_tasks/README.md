@@ -135,11 +135,68 @@ does in GPU builds.
 | `host_no_join` | as `host` | none | negative control |
 | `lifetime` | map an automatic array and a local mask pointer, run a delayed kernel, release mappings, then reuse the scope in a new call | queue join in the routine before return, then update in the caller | production |
 | `lifetime_no_join` | as `lifetime` | only the caller's join | negative control |
+| `alias` | map only a local mask pointer to a mapped caller mask, run a delayed kernel, queue its release and return; the caller then calls a routine that points a local pointer, with lower bound 0, at a mapped all-false mask and saves it in a module pointer | only the caller's join; then the all-false mask must still be mapped, and the caller mask must be unmapped after its final release | production (routines that return with queued work) |
+
+The `alias` form reports `mapping_lost_leaked`: the number of generations after
+whose join the all-false mask was no longer mapped, and 1 if the caller mask
+was still mapped after its final release. A late read of the pointer shows up
+as stale output if the kernel used the wrong mask, or as a lost or leaked
+mapping if only the release went to the wrong storage. The presence checks use
+`omp_target_is_present` and are skipped when the default device is the host.
+A pass shows only that no late read was observed under the measured schedule,
+on the stack layout the compiler chose; it does not prove that the compiler
+captures the mapping when the task is enqueued.
 
 Every production form must return the new generation everywhere with exit status zero. The runner checks positive work, result identity and stale counters. A negative
 control counts only if its production form passed in the same mode; one that
 still returns the correct generation was not detected on that compiler,
 runtime and device, and the runner reports it as inconclusive.
+
+## Routines that return with queued work
+
+Issue 304 removed the OpenMP-only join before return from routines whose only
+routine-local mapped item is the `Logical, Pointer :: mask(:)` that points at
+`mask_in` or `lzactive`. Each such routine may return with its kernels and
+mapping release still queued on `gpu_queue`. This relies on the compiler
+capturing the pointer mapping when the task is enqueued. The `alias` probe
+form checks that capture on the qualified compiler; any other compiler must
+pass that probe first. If it fails, the fallback is to pass the mask to a
+private body as an explicit-shape dummy argument (issue 304, approach A).
+`PENDING_RETURNS` in `run_task_order_checks.py` lists these routines, and the
+directive inspection rejects any other mapped local in them. Routines that map
+local scratch (`cross_sect`, `ffn_rate`, `timestep`, `jacobian_scale`) still
+join before return. `update_iweak` keeps its queue wait before the host reads
+`warning_count`, and returns without a trailing join.
+
+Caller audit (BE and BDF; the BD integrator is not built). Every mapped actual
+below is a whole, contiguous array, so no compiler temporary is involved.
+
+| Routine | Caller | Mask actual | Other mapped actuals | Mapped by | Next host write of an actual |
+| --- | --- | --- | --- | --- | --- |
+| `screening`, `update_eos`, `update_iweak`, `partf`, `nnu_rate` | `cross_sect` (`xnet_integrate.F90`) | `cross_sect`'s `mask_in`, forwarded (below) | `t9t`, `tt`, `rnnu` | `xnet_conditions.F90:129`, `xnet_nnu.F90:59` | none in the evolve path |
+| `cross_sect` (and the routines above) | `timestep` (`xnet_integrate.F90:75`) | `mask_init` (local to `timestep`) | — | `timestep` enter data | none; `timestep` joins before return |
+| `cross_sect` | `step_be` (`xnet_integrate_be.F90:332`) | `eval_rates` | — | `xnet_integrate_be.F90:564` | next iteration, after the `XHOST(iterate)` sync |
+| `cross_sect` | `bdf_step` (`xnet_integrate_bdf.F90:1042`) | `eval_rates` | — | `xnet_integrate_bdf.F90:504` | next iteration, after the `XHOST(iterate,refactor,rebuild)` sync |
+| `eos_interface_vector` | `update_eos` | forwarded | `t9t`, `rhot`, `yt`, `yet`, `cv`, `etae`, `detaedt9`, `xext`, `aext`, `zext` | `xnet_conditions.F90:129-130`, `xnet_abundances.F90:64` | none in the evolve path |
+| `eos_screen_vector` | `screening` | forwarded | `t9t`, `rhot`, `yt`, `etae`, `detaedt9`, `ztilde`, `zinter`, `lambda0`, `gammae`, `dztildedt9`, `xext`, `aext`, `zext` | `xnet_conditions.F90:129-130`, `xnet_abundances.F90:64`, `xnet_screening.F90:132` | none in the evolve path |
+| `y_moment_vector` | `eos_interface_vector`, `eos_screen_vector` | forwarded | `yt`, `xext`, `aext`, `zext`; `ye` (from `eos_interface_vector`, its dummy for `yet`; from `eos_screen_vector`, the EOS module array); `ytot`, `abar`, `zbar`, `z2bar`, `zibar` (EOS module) | `xnet_abundances.F90:64`, `xnet_conditions.F90:130` (`yet`), `xnet_eos.F90:67` | none in the evolve path |
+| `salpeter_ratio_vector` | `eos_screen_vector` | forwarded | `etae`, `sratio`, `dztildedt9` | `xnet_conditions.F90:130`, `xnet_eos.F90:67`, `xnet_screening.F90:132` | none in the evolve path |
+| `yderiv` | `timestep`, `step_be:333`, `bdf_step:1043` | `mask_init`, `iterate` (BE), `iterate` (BDF) | — | as for `cross_sect` | as for `cross_sect`; `iterate` is written only on the device |
+| `jacobian_build` | `step_be:334`, `bdf_step:1044` | `rebuild` | — | `xnet_integrate_be.F90:564`, `xnet_integrate_bdf.F90:504` | BE: next iteration, after the sync; BDF: written only on the device |
+| `jacobian_bksub` | `step_be:379`, `bdf_step:1109` | `iterate` | `yrhs`, `dy`, `t9rhs`, `dt9` | `xnet_integrate_be.F90:565`, `xnet_integrate_bdf.F90:505` | none; `dy` and `dt9` are read on the host only after a waiting update |
+| `t9rhofind_vector` | `solve_be:134`, `bdf_step:1012` | `lzstep`, `retry_ts` | `tt`, `ntt`, `t9t`, `rhot`, `nh`, `th`, `t9h`, `rhoh` | `xnet_conditions.F90:129-132`, `xnet_integrate_be.F90:563`, `xnet_integrate_bdf.F90:499` | `retry_ts` after the Newton loop, which ends with a sync |
+| `benuc_vector` | `full_net` (`xnet_evolve.F90:229`, `:357`) | absent (`lzactive`), `lzoutput` | `y`, `yt`; `enb`, `enm` (local to `full_net`) | `xnet_controls.F90:423`, `full_net` enter data | none; `full_net` joins before return |
+
+Absent masks (`lzactive`) are used only by `benuc_vector` at the start of
+`full_net`; `lzactive` is written on the host only between API batches, after
+`evolve_batch` has joined. Where a mask or array is local to the caller
+(`mask_init`, `lzoutput`, `enb`, `enm`), the caller still joins before its own
+return, so the storage outlives the queued work. The scalar procedures behind
+the same generic names (NSE, `model_input_ascii.F90`, `nse_slice.F90`, and the
+element calls in `net.F90` and `timestep`) are not affected. In every routine
+listed, the other local arrays used in kernels are private (`fhs` and
+`dfhsdt9` in `screening`) or the routine has none; the directive inspection
+rejects a local array that appears in no `private` clause.
 
 ## Compilers checked
 

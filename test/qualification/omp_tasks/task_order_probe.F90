@@ -17,6 +17,14 @@
 !   PROBE_LIFETIME   a routine maps an automatic array and a local mask pointer, runs a delayed
 !                    kernel and releases the mapping asynchronously, and returns; the caller then
 !                    reuses the stack before it waits on the queue.
+!   PROBE_ALIAS      as XNet routines that return with queued work: a routine maps only a local
+!                    mask pointer to an already-mapped caller mask, runs a delayed kernel, queues the
+!                    release and returns without a join; before the caller waits on the queue it calls
+!                    a routine that points a local pointer, with a different lower bound, at an
+!                    all-false mapped mask and saves it in a module pointer.  After each join the
+!                    all-false mask must still be mapped, and after the final release the caller mask
+!                    must no longer be mapped; otherwise the release reached the wrong storage and the
+!                    probe reports a mapping error.
 !
 ! Usage: task_order_probe {team|direct} [delay_iterations [generations]]
 !   team   runs the generations inside a host parallel region (one thread creates the tasks), so a
@@ -53,6 +61,9 @@ Module task_order_probe_kernels
   Integer, Parameter :: n = 4096
   Integer :: probe_queue = 1 ! Queue variable, as gpu_queue in xnet_controls
   Real(dp) :: clobber_sum = 0.0_dp
+  Logical, Pointer :: clobber_mask(:) => Null()
+  Integer :: mapping_lost = 0   ! PROBE_ALIAS: generations after which the all-false mask was unmapped
+  Integer :: mapping_leaked = 0 ! PROBE_ALIAS: 1 if the caller mask stayed mapped after its release
 
 Contains
 
@@ -301,6 +312,117 @@ Contains
     Return
   End Subroutine run_lifetime_generations
 
+  Subroutine alias_stage(g, m, delay, output, mask_in)
+    ! Map only a local pointer to the mapped caller mask and return with the work queued.
+    Integer, Intent(in) :: g, m, delay
+    Real(dp), Intent(inout) :: output(m)
+    Logical, Intent(in), Target :: mask_in(m)
+
+    Logical, Pointer :: mask(:)
+    Integer :: i, k
+    Real(dp) :: x
+
+    mask => mask_in
+    !XDIR XENTER_DATA XASYNC(probe_queue) &
+    !XDIR XCOPYIN(mask)
+
+    !XDIR XLOOP_OUTER(1) XASYNC(probe_queue) &
+    !XDIR XPRIVATE(x) &
+    !XDIR XPRESENT(mask,output)
+    Do i = 1, m
+      x = 1.0_dp + Real(i,dp)*1.0e-6_dp
+      Do k = 1, delay
+        x = sqrt(x + 1.0_dp)
+      EndDo
+      If ( mask(i) ) output(i) = Real(g,dp) + Merge(0.0_dp, 1.0_dp, x > 0.0_dp)
+    EndDo
+
+    !XDIR XEXIT_DATA XASYNC(probe_queue) &
+    !XDIR XDELETE(mask)
+    Return
+  End Subroutine alias_stage
+
+  Subroutine alias_clobber(m, none_active)
+    ! Reuse the returned routine's stack with a pointer of different bounds to an all-false mask.
+    Integer, Intent(in) :: m
+    Logical, Intent(in), Target :: none_active(m)
+
+    Logical, Pointer :: mask(:)
+
+    mask(0:) => none_active
+    clobber_mask => mask
+    clobber_sum = clobber_sum + Count(clobber_mask) + Lbound(clobber_mask,1)
+    Return
+  End Subroutine alias_clobber
+
+  Subroutine run_alias_generations(ngen, delay, output, stale_generations, bad_elements, &
+      & first_stale, enqueue_time, join_time)
+    Use, Intrinsic :: iso_c_binding, Only: c_loc
+    Use omp_lib, Only: omp_get_wtime, omp_target_is_present, omp_get_default_device, &
+      & omp_get_initial_device
+    Integer, Intent(in) :: ngen, delay
+    Real(dp), Intent(inout) :: output(n)
+    Integer, Intent(out) :: stale_generations, bad_elements, first_stale
+    Real(dp), Intent(out) :: enqueue_time, join_time
+
+    Logical, Target :: all_active(n), none_active(n)
+    Integer :: g, nbad, device
+    Logical :: device_maps
+    Real(dp) :: t0, t1, t2
+
+    all_active = .true.
+    none_active = .false.
+    stale_generations = 0
+    bad_elements = 0
+    first_stale = 0
+    enqueue_time = 0.0_dp
+    join_time = 0.0_dp
+    mapping_lost = 0
+    mapping_leaked = 0
+
+    ! Presence checks mean something only when the default device is not the host.
+    device = omp_get_default_device()
+    device_maps = device /= omp_get_initial_device()
+
+    ! Both masks stay mapped, as the XNet module masks do, so a late read of the pointer finds
+    ! mapped storage holding the wrong values rather than failing the lookup.
+    !XDIR XENTER_DATA &
+    !XDIR XCOPYIN(all_active,none_active)
+
+    Do g = 1, ngen
+      t0 = omp_get_wtime()
+      Call alias_stage(g, n, delay, output, all_active)
+      Call alias_clobber(n, none_active)
+      t1 = omp_get_wtime()
+      !XDIR XWAIT_QUEUE(probe_queue)
+      !XDIR XUPDATE &
+      !XDIR XHOST(output)
+      t2 = omp_get_wtime()
+      If ( device_maps ) Then
+        If ( omp_target_is_present(c_loc(none_active), device) == 0 ) mapping_lost = mapping_lost + 1
+      EndIf
+      nbad = Count(output /= Real(g,dp))
+      If ( nbad > 0 ) Then
+        stale_generations = stale_generations + 1
+        bad_elements = bad_elements + nbad
+        If ( first_stale == 0 ) first_stale = g
+      EndIf
+      enqueue_time = enqueue_time + (t1 - t0)
+      join_time = join_time + (t2 - t0)
+    EndDo
+
+    !XDIR XEXIT_DATA &
+    !XDIR XDELETE(all_active,none_active)
+    If ( device_maps ) Then
+      If ( omp_target_is_present(c_loc(all_active), device) /= 0 ) Then
+        mapping_leaked = 1
+        !$omp target exit data map(delete:all_active)
+      EndIf
+    EndIf
+
+    Return
+  End Subroutine run_alias_generations
+
 End Module task_order_probe_kernels
 
 Program task_order_probe
@@ -308,7 +430,7 @@ Program task_order_probe
   Use omp_lib, Only: omp_get_num_threads, omp_get_num_devices, omp_get_default_device, &
     & omp_is_initial_device
   Use task_order_probe_kernels, Only: dp, n, run_generations, run_host_generations, &
-    & run_lifetime_generations, clobber_sum
+    & run_lifetime_generations, run_alias_generations, clobber_sum, mapping_lost, mapping_leaked
   Implicit None
 
 #if defined(PROBE_SYNC)
@@ -317,6 +439,8 @@ Program task_order_probe
   Character(*), Parameter :: form = 'host'
 #elif defined(PROBE_LIFETIME)
   Character(*), Parameter :: form = 'lifetime'
+#elif defined(PROBE_ALIAS)
+  Character(*), Parameter :: form = 'alias'
 #elif defined(PROBE_TASKWAIT)
   Character(*), Parameter :: form = 'queue_taskwait'
 #else
@@ -392,7 +516,10 @@ Program task_order_probe
   Write(output_unit,"(a,2(1x,es12.5))") 'XNET_TASK_PROBE enqueue_join_seconds', enqueue_time, join_time
   Write(output_unit,"(a,3(1x,i0))") 'XNET_TASK_PROBE stale_generations_elements_first', &
     & stale_generations, bad_elements, first_stale
-  If ( stale_generations == 0 ) Then
+#if defined(PROBE_ALIAS)
+  Write(output_unit,"(a,2(1x,i0))") 'XNET_TASK_PROBE mapping_lost_leaked', mapping_lost, mapping_leaked
+#endif
+  If ( stale_generations == 0 .and. mapping_lost == 0 .and. mapping_leaked == 0 ) Then
     Write(output_unit,"(a)") 'XNET_TASK_PROBE ordered PASS'
   Else
     Write(output_unit,"(a)") 'XNET_TASK_PROBE ordered FAIL'
@@ -407,6 +534,9 @@ Contains
       & bad_elements, first_stale, enqueue_time, join_time)
 #elif defined(PROBE_LIFETIME)
     Call run_lifetime_generations(ngen, delay, output, stale_generations, bad_elements, &
+      & first_stale, enqueue_time, join_time)
+#elif defined(PROBE_ALIAS)
+    Call run_alias_generations(ngen, delay, output, stale_generations, bad_elements, &
       & first_stale, enqueue_time, join_time)
 #else
     Call run_generations(ngen, delay, input, work, output, sink, stale_generations, bad_elements, &

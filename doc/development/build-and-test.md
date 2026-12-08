@@ -140,8 +140,14 @@ In OpenMP-offload builds the async-queue directive macros become target tasks
 ([issue 65](https://github.com/jaharris87/XNet/issues/65)): an OpenACC
 `async(gpu_queue)` becomes `nowait depend(inout:gpu_queue)`, a `wait(gpu_queue)`
 clause on an update becomes `depend(inout:gpu_queue)`, and a standalone queue
-wait becomes `taskwait depend(inout:gpu_queue)`. OpenMP-only joins keep
-mapped routine-local storage alive through its mapping release. With HIP/ROCm,
+wait becomes `taskwait depend(inout:gpu_queue)`. Routines that map local
+scratch arrays join the queue before they return, so the storage outlives its
+mapping release. The routines listed in `test/qualification/omp_tasks/README.md`
+map only a local `mask` pointer to longer-lived storage and return with work
+still queued ([issue 304](https://github.com/jaharris87/XNet/issues/304)). They
+rely on the compiler capturing that pointer mapping when the task is enqueued.
+The probe's `alias` form checks this for Cray Fortran 21.0.4; other compilers
+must pass that probe first. With HIP/ROCm,
 the wrappers join the queue before library calls. Batched LU factorization
 shares a stream with the subsequent solve, which synchronizes before its
 results are read. Diagnostic reads synchronize explicitly. OpenMP offload

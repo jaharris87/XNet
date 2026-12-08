@@ -200,8 +200,25 @@ Job 6122123, frontier10265, one MI250X GCD (`srun -N1 -n1 -c7
 | ROCm 7.0.2 amdflang (flang-new 20) | `interop` does not parse |
 | ROCm 7.2.0 amdflang (flang 22) | `depend` rejected on `interop use`/`destroy`; `interop` not lowered; `taskwait depend` not lowered; `nowait` target with privatization not lowered |
 | ROCm 7.14.1 and 10.0.0 amdflang (flang 23) | as 7.2.0, except the last; `depend` on `target update` not lowered |
-| AFAR 24.4.0 (`therock-afar-24.4.0-multiarch-10.3.0-a71da8f`, flang 24) | `nowait` rejected on the begin directive of `target teams distribute parallel do` |
+| AFAR 24.4.0 (`therock-afar-24.4.0-multiarch-10.3.0-a71da8f`, flang 24) | builds with `-fopenmp-version=60` and `PROBE_PLAIN_JOIN_UPDATE` (without the first, `nowait` is rejected on `target teams distribute parallel do`); see the run below |
 
 `amdclang` from ROCm 7.2.0, 7.14.1 and 10.0.0 compiles and links
 `interop use(obj) depend(inout: q[0]) nowait`, so `interop_shim.c` is ready
 for a Fortran front end that can build the rest of the probe.
+
+### AFAR 24.4.0 (Frontier, 2026-12-08)
+
+Job 6122348, frontier10243, one MI250X GCD, same launcher and environment
+variables as the CCE run. `amdflang` and `amdclang` from the AFAR drop, built
+as shown under Builds; `ldd` confirms the AFAR `libomp`, `libomptarget.so.24.0git`,
+`libhipblas` and `libamdhip64`. Ten generations, `dgemm_n=8192`.
+
+Verdict `UNAVAILABLE` at both delays and both stream kinds. `interop init`
+returns `omp_interop_none` in every bridge form, `bridge_per_call` included,
+so the probe stops with exit 3. `sync` is ordered and offloaded; it takes
+1.299 s (delay 2,000,000) and 2.339 s (delay 4,000,000) over generations 2 to 10.
+
+AFAR's clang lowers `interop init(prefer_type("hip"), targetsync: obj)` to the
+legacy `__tgt_interop_init` entry with no preference list, and the runtime's
+interop path goes through its liboffload layer. The run printed no runtime
+message, and the cause was not investigated further.

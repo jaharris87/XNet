@@ -599,8 +599,8 @@ python3 -B test/library/run_gpu_lifecycle_checks.py \
 Use Python 3.8 or newer. Supply `--launcher` with the required one-rank GPU
 placement flags on a managed facility. Omit `--cublas` for HIP/ROCm.
 The mapped control requires real device execution, zero factor and solve
-`info`, and a relative residual at most `1e-12`. The negative mapping case
-omits only the device mapping for the factorization's `info` array.
+`info`, and a relative residual at most `1e-12`. The ROCm negative mapping
+case omits only the device mapping for the factorization's `info` array.
 The cuBLAS cases inject status 13 separately into factorization and solve.
 Each fatal case checks direct process status and the diagnostic, and the
 cuBLAS call trace confirms failed factorization never reaches the solve.

@@ -1897,6 +1897,8 @@ Contains
     da_base = dev_ptr( a(1,1) )
     dipiv_base = dev_ptr( ipiv(1) )
     dinfo = dev_ptr( info(1) )
+    If ( .not. C_Associated(dinfo) ) Call xnet_terminate &
+      & ('LUDecompBatched_GPU requires info mapped on the selected device')
     Call hipblasCheck( hipblasDgetrfStridedBatched &
       & ( hipblas_handle, n, da_base, lda, stridea, dipiv_base, strideipiv, &
       &   dinfo, batchcount ) )

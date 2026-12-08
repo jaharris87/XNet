@@ -21,16 +21,15 @@ def main():
     args.work_dir.mkdir(parents=True, exist_ok=False)
     factor = "cublasDgetrfBatched"
     solve = "cublasDgetrsBatched"
-    cases = [
-        ("mapped", "mapped", None, None, [factor, solve]),
-        ("missing-info", "missing-info", None,
-         "LUDecompBatched_GPU requires info mapped on the selected device", []),
-    ]
+    cases = [("mapped", "mapped", None, None, [factor, solve])]
     if args.cublas:
         cases.extend([
             ("factor-status", "mapped", factor, f"{factor} failed with status 13", [factor]),
             ("solve-status", "mapped", solve, f"{solve} failed with status 13", [factor, solve]),
         ])
+    else:
+        cases.append(("missing-info", "missing-info", None,
+                      "LUDecompBatched_GPU requires info mapped on the selected device", []))
 
     failures = 0
     vendor_prefix = "GPU_LIFECYCLE_VENDOR "

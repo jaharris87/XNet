@@ -8,15 +8,15 @@ Two independent checks are run:
    than a structured target data region must carry depend(inout:gpu_queue); constructs with
    nowait must match the OpenACC async(gpu_queue) clauses one for one, synchronous target
    updates must match the OpenACC updates with wait(gpu_queue), and taskwait directives must
-   match the OpenACC standalone waits plus the taskwaits written directly in the source. The
+   match the OpenACC standalone waits plus the queue joins written directly in the source. The
    OpenACC output must carry no OpenMP task clauses. A branch-aware scan that follows calls
    requires a taskwait before each vendor-library call in xnet_linalg.F90, a stream_sync after
    it before the next target construct, and a wait before each return from xnet_api.F90
-   (see order_problems). Seven scratch negative controls must be rejected.
+   (see order_problems). Scratch negative controls must be rejected.
 2. Runtime ordering. task_order_probe.F90 is built in several forms and run with and without a
    host team: the production queue form joined by a waiting update (queue), the same joined by
    the standalone queue wait (queue_taskwait), a synchronous reference (sync), host arrays with
-   the device clause false (host), a routine that returns while its tasks name local storage
+   the device clause false (host), a routine that joins tasks using its local storage before return
    (lifetime), and negative controls that drop the consumer dependence or the join. A
    negative control that still produces the new generation everywhere was not detected at
    run time on this compiler/runtime/device, and one whose production form failed in the
@@ -48,10 +48,12 @@ VARIANTS = {
     "host": ["-DPROBE_HOST"],
     "host_no_join": ["-DPROBE_HOST", "-DPROBE_NO_JOIN"],
     "lifetime": ["-DPROBE_LIFETIME"],
+    "lifetime_no_join": ["-DPROBE_LIFETIME", "-DPROBE_NO_JOIN"],
 }
 ORDERED_VARIANTS = ["sync", "queue", "queue_taskwait", "host", "lifetime"]
 # A negative control is informative only if its production form ordered correctly in that mode.
-CONTROL_REFERENCE = {"queue_no_depend": "queue", "queue_no_join": "queue", "host_no_join": "host"}
+CONTROL_REFERENCE = {"queue_no_depend": "queue", "queue_no_join": "queue",
+                     "host_no_join": "host", "lifetime_no_join": "lifetime"}
 
 
 def preprocess(cpp, source, defines, output, include, cray_filter):
@@ -102,8 +104,8 @@ def queue_counts(omp_texts, acc_texts, explicit_taskwaits):
             words = statement.split()
             if words[0] == "taskwait":
                 counts["omp_taskwait"] += 1
-                if len(words) != 1:
-                    problems.append(f"{name}:{line}: unexpected taskwait clauses: {statement}")
+                if words != ["taskwait", QUEUE_DEPEND]:
+                    problems.append(f"{name}:{line}: taskwait must join only {QUEUE_DEPEND}: {statement}")
                 continue
             if words[0] == "taskgroup" or words[:2] == ["end", "taskgroup"]:
                 problems.append(f"{name}:{line}: taskgroup is not part of the queue mapping")
@@ -138,7 +140,7 @@ def queue_counts(omp_texts, acc_texts, explicit_taskwaits):
                         f"{counts['acc_wait_update']} OpenACC updates with wait")
     if counts["omp_taskwait"] != counts["acc_wait"] + explicit_taskwaits:
         problems.append(f"{counts['omp_taskwait']} OpenMP taskwaits but {counts['acc_wait']} OpenACC waits "
-                        f"plus {explicit_taskwaits} library-boundary taskwaits")
+                        f"plus {explicit_taskwaits} OpenMP-only taskwaits")
     return counts, problems
 
 
@@ -406,14 +408,14 @@ def preprocess_tree(args, source_dir, work, tag):
 
 
 def explicit_taskwait_count(source_dir):
-    return sum(len(re.findall(r"^\s*!\$omp\s+taskwait\s*$", p.read_text(), re.M | re.I))
+    return sum(len(re.findall(r"^\s*!\$omp\s+taskwait\s+depend\(inout:gpu_queue\)\s*$", p.read_text(), re.M | re.I))
                for p in source_dir.glob("*.F90"))
 
 
 def drop_taskwait(text, routine_start):
     """Remove the first taskwait after routine_start (a scratch negative control)."""
     start = text.index(routine_start)
-    match = re.compile(r"^\s*!\$omp taskwait\n", re.M).search(text, start)
+    match = re.compile(r"^\s*!\$omp taskwait depend\(inout:gpu_queue\)\n", re.M).search(text, start)
     if match is None or "End Subroutine" in text[start:match.start()]:
         raise SystemExit(f"no taskwait found in {routine_start}")
     return text[:match.start()] + text[match.end():]
@@ -434,6 +436,38 @@ def in_routine(text, routine_start, *pairs):
     return text[:start] + body + text[end:]
 
 
+def boundary_problems(omp_texts):
+    """Check selected lifetime, host-access and vendor boundaries by statement adjacency."""
+    checks = (
+        ("xnet_jacobian_dense.F90", "jacobian_initialize", "target enter data nowait",
+         "taskwait " + QUEUE_DEPEND, "device mapping lookup without a queue join"),
+        ("xnet_jacobian_dense.F90", "jacobian_decomp", "target update depend(inout:gpu_queue) from(jac,info)",
+         "call stream_sync(", "LU diagnostic transfer without a stream join"),
+        ("xnet_integrate.F90", "update_iweak", "do iwarn = 1, warning_count",
+         "taskwait " + QUEUE_DEPEND, "host warning reduction read without a queue join"),
+        ("xnet_integrate.F90", "cross_sect", "target exit data nowait",
+         "taskwait " + QUEUE_DEPEND, "local mapping release not joined before return"),
+        ("xnet_data.F90", "nuclear_data_finalize", "deallocate (gg,dlngdt9)",
+         "taskwait " + QUEUE_DEPEND, "mapped arrays deallocated before a queue join"),
+        ("xnet_api.F90", "evolve_batch", "deallocate (loss_work)",
+         "taskwait " + QUEUE_DEPEND, "mapped loss storage deallocated before a queue join"),
+    )
+    problems = []
+    for name, routine, anchor, wait, message in checks:
+        text = omp_texts[name].lower()
+        start = text.index(f"subroutine {routine}(") if f"subroutine {routine}(" in text else text.index(f"subroutine {routine}\n")
+        end = text.index("end subroutine", start)
+        statements = [statement for _, _, statement in code_statements(text[start:end])]
+        hits = [index for index, statement in enumerate(statements) if statement.startswith(anchor)]
+        if not hits:
+            problems.append(f"{name}: {routine}: missing inspection anchor {anchor}")
+            continue
+        adjacent = hits[0] + (1 if anchor.startswith(("target enter data", "target exit data")) else -1)
+        if not 0 <= adjacent < len(statements) or not statements[adjacent].startswith(wait):
+            problems.append(f"{name}: {routine}: {message}")
+    return problems
+
+
 def directive_checks(args, work):
     """Inspect the production directives and reject the scratch negative controls."""
     source_dir = ROOT / "source"
@@ -441,10 +475,10 @@ def directive_checks(args, work):
     failures = 0
     omp_texts, acc_texts = preprocess_tree(args, source_dir, work, "production")
     counts, problems = queue_counts(omp_texts, acc_texts, explicit)
-    problems += order_problems(omp_texts)
+    problems += boundary_problems(omp_texts) + order_problems(omp_texts)
     baseline = set(problems)
     failures += bool(problems)
-    summary = " ".join(f"{k}={v}" for k, v in counts.items()) + f" library_taskwaits={explicit}"
+    summary = " ".join(f"{k}={v}" for k, v in counts.items()) + f" explicit_taskwaits={explicit}"
     print(f"DIRECTIVES {'production':12s} {'PASS' if not problems else 'FAIL'} {summary}")
     for problem in problems[:20]:
         print(f"  {problem}")
@@ -454,6 +488,8 @@ def directive_checks(args, work):
     integrate = (source_dir / "xnet_integrate.F90").read_text()
     linalg = (source_dir / "xnet_linalg.F90").read_text()
     api = (source_dir / "xnet_api.F90").read_text()
+    jacobian = (source_dir / "xnet_jacobian_dense.F90").read_text()
+    data = (source_dir / "xnet_data.F90").read_text()
     async_line = "#define XASYNC(N)          nowait depend(inout:N)"
     wait_update = re.search(r"!XDIR XUPDATE XWAIT\(gpu_queue\) &", integrate)
     if async_line not in macros or wait_update is None:
@@ -470,6 +506,18 @@ def directive_checks(args, work):
             "      lpiv = .true.\n\n#if defined(XNET_OMP_OL)\n", "#endif\n", "#endif\n    EndIf\n")},
         "no_stream_sync": {"xnet_linalg.F90": in_routine(
             linalg, "Subroutine LUBksubBatched_GPU(", "    Call stream_sync( stream )\n", "")},
+        "no_map_join": {"xnet_jacobian_dense.F90": drop_taskwait(jacobian, "Subroutine jacobian_initialize(")},
+        "no_diag_join": {"xnet_jacobian_dense.F90": in_routine(
+            jacobian, "Subroutine jacobian_decomp(", "      Call stream_sync(stream)\n", "")},
+        "no_warning_join": {"xnet_integrate.F90": in_routine(
+            integrate, "Subroutine update_iweak(", "    !XDIR XWAIT_QUEUE(gpu_queue)\n", "")},
+        "no_lifetime_join": {"xnet_integrate.F90": drop_taskwait(integrate, "Subroutine cross_sect(")},
+        "late_gg_join": {"xnet_data.F90": in_routine(
+            data, "Subroutine nuclear_data_finalize", "      !XDIR XWAIT_QUEUE(gpu_queue)\n      Deallocate (gg,dlngdt9)",
+            "      Deallocate (gg,dlngdt9)\n      !XDIR XWAIT_QUEUE(gpu_queue)")},
+        "late_loss_join": {"xnet_api.F90": in_routine(
+            api, "Subroutine evolve_batch(", "    !XDIR XWAIT_QUEUE(gpu_queue)\n    Deallocate (loss_work)",
+            "    Deallocate (loss_work)\n    !XDIR XWAIT_QUEUE(gpu_queue)")},
         "api_join": {"xnet_api.F90": in_routine(
             api, "Subroutine evolve_batch(",
             "    EndIf\n    ! With host arrays, OpenMP offload runs the loops above as deferred host target tasks.\n"
@@ -484,18 +532,65 @@ def directive_checks(args, work):
         omp_texts, acc_texts = preprocess_tree(args, scratch, work, f"mutant-{name}")
         # Count the scratch tree's own library taskwaits so only the ordering checks can reject it.
         _, problems = queue_counts(omp_texts, acc_texts, explicit_taskwait_count(scratch))
-        problems = [problem for problem in problems + order_problems(omp_texts) if problem not in baseline]
+        problems = [problem for problem in problems + boundary_problems(omp_texts) + order_problems(omp_texts) if problem not in baseline]
+        expected_problem = {
+            "no_map_join": "device mapping lookup without a queue join",
+            "no_diag_join": "LU diagnostic transfer without a stream join",
+            "no_warning_join": "host warning reduction read without a queue join",
+            "no_lifetime_join": "local mapping release not joined before return",
+            "late_gg_join": "mapped arrays deallocated before a queue join",
+            "late_loss_join": "mapped loss storage deallocated before a queue join",
+        }.get(name)
+        if expected_problem:
+            problems = [problem for problem in problems if expected_problem in problem]
         failures += not problems
         state = f"DETECTED ({len(problems)} problems): {problems[0]}" if problems else "NOT DETECTED"
         print(f"DIRECTIVES {name:12s} {state}")
     return failures
 
 
+def probe_result(run, variant, mode, args):
+    """Validate the probe's observations independently of its printed verdict."""
+    records = re.findall(r"^XNET_TASK_PROBE (\S+) +(.+)$", run.stdout, re.M)
+    fields = dict(records)
+    if len(fields) != len(records):
+        raise ValueError("duplicate probe result fields")
+    form, found, control = variant.partition("_no_")
+    expected = {
+        "form_control": [form, "no_" + control if found else "none"],
+        "mode": [mode],
+        "delay_generations": [str(args.delay), str(args.generations)],
+        "host_threads": [str(args.threads if mode == "team" else 1)],
+    }
+    for name, values in expected.items():
+        if fields.get(name, "").split() != values:
+            raise ValueError(f"unexpected {name}: {fields.get(name)!r}")
+    if fields.get("offloaded") not in ("T", "F"):
+        raise ValueError("missing or invalid offload observation")
+    if args.require_offload and fields["offloaded"] != "T":
+        raise ValueError("GPU offload was required")
+    try:
+        stale, elements, first = map(int, fields.get("stale_generations_elements_first", "").split())
+    except ValueError as error:
+        raise ValueError("missing or malformed stale counts") from error
+    if (stale, elements, first) == (0, 0, 0):
+        ordered, status = "PASS", 0
+    elif 0 < stale <= args.generations and elements >= stale and 1 <= first <= args.generations - stale + 1:
+        ordered, status = "FAIL", 1
+    else:
+        raise ValueError("contradictory stale counts")
+    if fields.get("ordered") != ordered or run.returncode != status:
+        raise ValueError(f"observations require {ordered} and exit {status}, got exit {run.returncode}")
+    return fields, ordered
+
+
 def probe_checks(args, work):
     """Build and run the probe variants; return (failures, undetected negative controls)."""
     failures, undetected, passed = 0, 0, set()
     launcher = shlex.split(args.launcher) if args.launcher else []
-    env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
+    env = dict(os.environ, OMP_NUM_THREADS=str(args.threads), OMP_DYNAMIC="FALSE")
+    if args.require_offload:
+        env["OMP_TARGET_OFFLOAD"] = "MANDATORY"
     for variant, defines in VARIANTS.items():
         directory = work / variant
         directory.mkdir(exist_ok=True)
@@ -515,16 +610,17 @@ def probe_checks(args, work):
                                  timeout=args.timeout, check=False)
             log = run.stdout + run.stderr + f"\nPROCESS_EXIT_STATUS {run.returncode}\n"
             (directory / f"{mode}.log").write_text(log)
-            fields = dict(re.findall(r"^XNET_TASK_PROBE (\S+) ?(.*)$", run.stdout, re.M))
+            try:
+                fields, ordered = probe_result(run, variant, mode, args)
+            except ValueError as error:
+                print(f"PROBE {variant:16s} {mode:6s} INVALID RESULT: {error}")
+                failures += 1
+                continue
             stale = "/".join(fields.get("stale_generations_elements_first", "?").split())
             timing = "/".join(fields.get("enqueue_join_seconds", "?").split())
             summary = (f"offloaded={fields.get('offloaded', '?')} threads={fields.get('host_threads', '?')} "
                        f"stale/elements/first={stale} enqueue/join_s={timing}")
-            ordered = fields.get("ordered")
-            if ordered not in ("PASS", "FAIL"):
-                print(f"PROBE {variant:16s} {mode:6s} NO RESULT exit={run.returncode} (see {directory / (mode + '.log')})")
-                failures += 1
-            elif variant in ORDERED_VARIANTS:
+            if variant in ORDERED_VARIANTS:
                 failures += ordered != "PASS"
                 if ordered == "PASS":
                     passed.add((variant, mode))
@@ -557,7 +653,13 @@ def main():
     parser.add_argument("--skip-probe", action="store_true", help="run only the directive inspection")
     parser.add_argument("--require-detection", action="store_true",
                         help="fail when a negative control is not detected at run time")
+    parser.add_argument("--require-offload", action="store_true",
+                        help="require execution on a GPU for every probe process")
     args = parser.parse_args()
+    if min(args.threads, args.delay, args.generations) < 1:
+        parser.error("threads, delay and generations must be positive")
+    if args.skip_probe and (args.require_detection or args.require_offload):
+        parser.error("runtime requirements need the runtime probe")
     args.work_dir.mkdir(parents=True, exist_ok=True)
     work = args.work_dir.resolve()
     print(f"Task-order checks in {work}", flush=True)

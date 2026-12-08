@@ -275,6 +275,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask_init,dtherm,rtau_y,tdel_dy,tdel_dt9,tdel_stop) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine timestep
@@ -332,6 +336,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask,t9)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine update_iweak
@@ -374,6 +382,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_eos = timer_eos + stop_timer
@@ -578,6 +590,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_deriv = timer_deriv + stop_timer
@@ -997,6 +1013,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(t09,dt09,ene) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_csect = timer_csect + stop_timer

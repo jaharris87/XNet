@@ -180,6 +180,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYOUT(enb,enm) &
     !XDIR XDELETE(mask,y)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine benuc_vector
@@ -281,6 +285,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask,t9)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine partf
@@ -1193,6 +1201,10 @@ Contains
       !XDIR XEXIT_DATA XASYNC(gpu_queue) &
       !XDIR XCOPYOUT(sqnu) &
       !XDIR XDELETE(mask,y)
+#if defined(XNET_OMP_OL)
+      ! Finish tasks that use routine-local mappings before returning.
+      !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     EndIf
 

@@ -247,7 +247,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
@@ -437,7 +437,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
@@ -547,7 +547,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
@@ -740,7 +740,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( hx,  mydevice, sizeof_x  ) &
@@ -1120,7 +1120,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
@@ -1365,7 +1365,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
@@ -1496,7 +1496,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
@@ -1634,7 +1634,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
@@ -1743,7 +1743,7 @@ Contains
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
     ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
@@ -1886,7 +1886,7 @@ Contains
 
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the vendor library reads their results.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
 #if defined(XNET_LA_CUBLAS)
@@ -1997,7 +1997,7 @@ Contains
 
 #if defined(XNET_OMP_OL)
     ! Finish OpenMP target tasks before the vendor library reads their results.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
 #if defined(XNET_LA_CUBLAS)

@@ -419,6 +419,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_scrn = timer_scrn + stop_timer

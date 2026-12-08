@@ -296,6 +296,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYOUT(nf,t9f,rhof) &
     !XDIR XDELETE(mask,tf,nh,th,t9h,rhoh)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine t9rhofind_vector

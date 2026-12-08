@@ -98,7 +98,7 @@ Contains
     !XDIR XCOPYIN(dydotdy,jac,rhs,indx,info,diag0,mult1,pivot)
 #if defined(XNET_OMP_OL)
     ! dev_ptr below needs these mappings; an asynchronous OpenMP enter data maps when its task runs.
-    !$omp taskwait
+    !$omp taskwait depend(inout:gpu_queue)
 #endif
 
     Allocate (hjac(nzbatchmx))
@@ -268,6 +268,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask,diag,mult)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
     
     Return
   End Subroutine jacobian_scale
@@ -443,6 +447,10 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XDELETE(mask)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_jacob = timer_jacob + stop_timer
@@ -572,6 +580,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYOUT(dy,dt9) &
     !XDIR XDELETE(mask,yrhs,t9rhs)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_solve = timer_solve + stop_timer
@@ -791,6 +803,10 @@ Contains
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYOUT(dy,dt9) &
     !XDIR XDELETE(mask,yrhs,t9rhs)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     stop_timer = xnet_wtime()
     timer_solve = timer_solve + stop_timer

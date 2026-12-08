@@ -750,7 +750,7 @@ def test_cray_wrapper_preserves_fortran_and_expands_variadic_macros(
     # The OpenACC queue maps to OpenMP target tasks on the queue variable (issue 65).
     assert "!$omp target enter data nowait depend(inout:queue) &" in normalized
     assert "!$omp target update depend(inout:queue) &" in normalized
-    assert "\n!$omp taskwait\n" in normalized
+    assert "\n!$omp taskwait depend(inout:queue)\n" in normalized
     assert "!$omp from(probe)" in preprocessed
     assert "!$omp parallel &" in normalized
     assert "!$omp private(first,second)" in preprocessed

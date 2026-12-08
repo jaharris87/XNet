@@ -71,14 +71,12 @@
 ! An OpenACC async queue maps to OpenMP target tasks that share one dependence
 ! locator, the queue variable: asynchronous constructs become deferred target
 ! tasks in issue order; a synchronous update with a wait clause waits for the
-! earlier tasks on the locator; a standalone wait waits for all child tasks of
-! the encountering task. Vendor-library streams are not ordered by these tasks.
-! Routines may return while their tasks still name automatic arrays or local
-! pointers; this relies on the compiler resolving map-clause items when the task
-! is created (the lifetime form of test/qualification/omp_tasks checks this).
+! earlier tasks on the locator; a standalone wait also joins only that queue.
+! Join queued work before mapped routine-local storage goes out of scope.
+! Vendor-library streams are ordered separately.
 ! Pass a variable, not a literal, as N, and use XWAIT_QUEUE for a standalone wait.
 #define XASYNC(N)          nowait depend(inout:N)
 #define XWAIT(N)           depend(inout:N)
-#define XWAIT_QUEUE(N)     taskwait
+#define XWAIT_QUEUE(N)     taskwait depend(inout:N)
 #define XATOMIC            atomic
 #endif

@@ -207,10 +207,8 @@ Contains
   End Subroutine run_host_generations
 
   Subroutine lifetime_stage(g, m, delay, output, mask_in)
-    ! Pattern of XNet routines such as cross_sect: map an automatic array and a local pointer to
-    ! the caller's mask, run a delayed kernel and release the mapping, all asynchronously, and
-    ! return without waiting. Correct results need the runtime to resolve these local list items
-    ! before the routine returns; OpenMP itself treats them as shared in the deferred task.
+    ! Map an automatic array and a local mask pointer, then finish their queued
+    ! kernel and mapping release while both locals are still alive.
     Integer, Intent(in) :: g, m, delay
     Real(dp), Intent(inout) :: output(m)
     Logical, Intent(in), Target :: mask_in(m)
@@ -238,6 +236,9 @@ Contains
 
     !XDIR XEXIT_DATA XASYNC(probe_queue) &
     !XDIR XDELETE(scratch,mask)
+#ifndef PROBE_NO_JOIN
+    !XDIR XWAIT_QUEUE(probe_queue)
+#endif
     Return
   End Subroutine lifetime_stage
 
@@ -301,7 +302,7 @@ End Module task_order_probe_kernels
 
 Program task_order_probe
   Use, Intrinsic :: iso_fortran_env, Only: output_unit
-  Use omp_lib, Only: omp_get_max_threads, omp_get_num_devices, omp_get_default_device, &
+  Use omp_lib, Only: omp_get_num_threads, omp_get_num_devices, omp_get_default_device, &
     & omp_is_initial_device
   Use task_order_probe_kernels, Only: dp, n, run_generations, run_host_generations, &
     & run_lifetime_generations, clobber_sum
@@ -326,7 +327,7 @@ Program task_order_probe
   Character(*), Parameter :: control = 'none'
 #endif
   Character(len=16) :: mode, argument
-  Integer :: delay, ngen, stale_generations, bad_elements, first_stale, istat
+  Integer :: delay, ngen, stale_generations, bad_elements, first_stale, istat, host_threads
   Real(dp) :: input(n), work(n), output(n), sink(n)
   Real(dp) :: enqueue_time, join_time
   Logical :: offloaded
@@ -346,6 +347,7 @@ Program task_order_probe
     If ( istat /= 0 ) Stop 2
   EndIf
   If ( mode /= 'team' .and. mode /= 'direct' ) Stop 2
+  If ( delay < 1 .or. ngen < 1 ) Stop 2
 
   offloaded = .false.
   !$omp target map(from:offloaded)
@@ -359,9 +361,11 @@ Program task_order_probe
   !XDIR XENTER_DATA &
   !XDIR XCOPYIN(input,work,output,sink)
 
+  host_threads = 1
   If ( mode == 'team' ) Then
     !$omp parallel default(shared)
     !$omp single
+    host_threads = omp_get_num_threads()
     Call run_form
     !$omp end single
     !$omp end parallel
@@ -376,7 +380,7 @@ Program task_order_probe
 
   Write(output_unit,"(a,2(1x,a))") 'XNET_TASK_PROBE form_control', form, control
   Write(output_unit,"(a,1x,a)") 'XNET_TASK_PROBE mode', Trim(mode)
-  Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE host_threads', omp_get_max_threads()
+  Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE host_threads', host_threads
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE num_devices', omp_get_num_devices()
   Write(output_unit,"(a,1x,i0)") 'XNET_TASK_PROBE default_device', omp_get_default_device()
   Write(output_unit,"(a,1x,l1)") 'XNET_TASK_PROBE offloaded', offloaded

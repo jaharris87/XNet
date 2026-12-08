@@ -350,6 +350,10 @@ Contains
     !XDIR XCOPYOUT(rf,dlnrfdt9) &
     !XDIR XDELETE(lt1) &
     !XDIR XDELETE(mask,t9,ene)
+#if defined(XNET_OMP_OL)
+    ! Finish tasks that use routine-local mappings before returning.
+    !$omp taskwait depend(inout:gpu_queue)
+#endif
 
     Return
   End Subroutine ffn_rate

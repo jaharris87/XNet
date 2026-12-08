@@ -15,16 +15,16 @@ their dependence locator:
 | --- | --- | --- |
 | `XASYNC(gpu_queue)` on a loop, update, enter data or exit data | `async(gpu_queue)` | `nowait depend(inout:gpu_queue)` |
 | `XWAIT(gpu_queue)` on an update | `wait(gpu_queue)` | `depend(inout:gpu_queue)` (the update waits, then runs synchronously) |
-| `!XDIR XWAIT_QUEUE(gpu_queue)` | `!$acc wait(gpu_queue)` | `!$omp taskwait` |
+| `!XDIR XWAIT_QUEUE(gpu_queue)` | `!$acc wait(gpu_queue)` | `!$omp taskwait depend(inout:gpu_queue)` |
 
 Each OpenMP task therefore starts after the previous task on the queue, as on
 an OpenACC queue. A target construct without `depend` would not wait for
 earlier `nowait` tasks, so every target construct carries the dependence.
-`taskwait` waits for every child task of the calling thread, including tasks an
-application created, not only XNet's.
+The standalone join waits for earlier sibling tasks on the same locator.
+It leaves unrelated application tasks outside the queue dependence.
 
 Vendor libraries run on XNet's own stream, which OpenMP tasks do not order.
-With the HIP/ROCm backend, `source/xnet_linalg.F90` runs `!$omp taskwait`
+With the HIP/ROCm backend, `source/xnet_linalg.F90` joins the OpenMP queue
 before each hipBLAS or rocSOLVER call (in the wrappers, before the device
 presence test) and the existing `stream_sync` after it. The batched LU
 factorization leaves the stream unsynchronized; its factors are read only by
@@ -46,11 +46,11 @@ passes host arrays. In OpenMP they are then deferred host target tasks, so the
 routine waits on the queue in both cases before the host reads their results.
 Every public `xnet_*` routine returns with XNet's target tasks complete.
 
-Many internal routines return while their tasks still name automatic arrays
-(for example `t09`, `dt09` and `ene` in `cross_sect`) and local pointers (each
-routine's `mask`). OpenMP treats mapped items as shared in a deferred target
-task, so this is correct only when the compiler resolves map-clause items while
-creating the task. The `lifetime` probe form checks that behavior.
+Internal helpers that map automatic arrays or local pointer descriptors join
+the queue after the release and before returning. For example, the two
+`cross_sect` loops retain their task dependence, and the later join keeps
+`t09`, `dt09`, `ene` and the local mask descriptor in scope through release.
+The extra joins are specific to OpenMP offload.
 
 ## Commands
 
@@ -72,10 +72,11 @@ For example, inside a Frontier allocation with the XNet CCE environment loaded:
 python3 test/qualification/omp_tasks/run_task_order_checks.py \
     --work-dir "$RUN_DIR/task-order" --fc ftn --fflags "-O2 -fopenmp" \
     --cray-filter --launcher "srun -N1 -n1 -c7 --gpus-per-task=1 --gpu-bind=closest -t 3" \
-    --threads 4 --delay 2000000 --generations 20
+    --threads 4 --delay 2000000 --generations 20 --require-offload
 ```
 
-`--threads` sets `OMP_NUM_THREADS` for the probe runs. Choose `--delay` so each
+`--threads` sets `OMP_NUM_THREADS` for the probe runs and the runner checks the actual team size.
+`--require-offload` enables `OMP_TARGET_OFFLOAD=MANDATORY` and checks the device observation. Choose `--delay` so each
 probe loop takes clearly longer than a kernel launch on the device; the output
 reports enqueue and join times summed over generations.
 
@@ -102,22 +103,16 @@ not inspected). In the OpenMP output:
 - every routine in `xnet_api.F90` must have waited for the target tasks it or
   its callees started before each `Return` and its end.
 
-The OpenACC output must contain no OpenMP task clauses. Seven scratch negative
-controls must be rejected: macros whose async form drops the dependence;
-`xnet_integrate.F90` with the wait clause removed from one update;
-`xnet_linalg.F90` with the `taskwait` removed from `LUDecomp` or from
-`LUBksubBatched_GPU`, with that `taskwait` moved into one branch of an `If`, or
-with the `stream_sync` after the batched solve removed; and `xnet_api.F90` with
-the `evolve_batch` wait moved back inside `If (on_device)`. The runner counts
-each scratch tree's own taskwaits, so the count comparison does not reject the
-library controls by itself.
+The OpenACC output must contain no OpenMP task clauses. The scratch controls
+remove queue dependencies and waits, move waits behind branches or mapped
+deallocations, and remove library stream synchronization. Separate checks
+require the joins around the Jacobian mapping lookup, LU diagnostic transfer,
+warning reduction, cross-section scratch release and two named deallocations.
 
-This inspection checks source spelling, not what a compiler generates. It does
-not detect a queue wait that is missing in both models (the counts compare the
-OpenMP and OpenACC expansions of the same source line), a host read or
-`Deallocate` that follows asynchronous work inside an internal routine, a
-removed `stream_sync` after the batched LU factorization, or vendor calls
-outside `xnet_linalg.F90`.
+The inspection checks source directives. It does not infer the lifetime of
+every mapped object, detect arbitrary host reads, or inspect vendor calls
+outside `xnet_linalg.F90`. The compiler and runtime probes supply separate
+evidence.
 
 **Runtime probe.** `task_order_probe.F90` uses the production macros. Each
 generation writes a new tag into the input, runs a producer loop that delays
@@ -137,9 +132,10 @@ does in GPU builds.
 | `queue_no_join` | device loops, `nowait depend(inout:q)` | plain update | negative control |
 | `host` | host arrays, device clause false, `nowait depend(inout:q)`; per-element delay divided by the 4096 elements | `taskwait` | production (`xnet_api` host path) |
 | `host_no_join` | as `host` | none | negative control |
-| `lifetime` | a routine maps an automatic array and a local mask pointer, runs a delayed `nowait` kernel, releases the mapping with `nowait` and returns; the caller reuses the stack | `taskwait`, then update | production (local storage after return) |
+| `lifetime` | map an automatic array and a local mask pointer, run a delayed kernel, release mappings, then reuse the scope in a new call | queue join in the routine before return, then update in the caller | production |
+| `lifetime_no_join` | as `lifetime` | only the caller's join | negative control |
 
-Every production form must return the new generation everywhere. A negative
+Every production form must return the new generation everywhere with exit status zero. The runner checks positive work, result identity and stale counters. A negative
 control counts only if its production form passed in the same mode; one that
 still returns the correct generation was not detected on that compiler,
 runtime and device, and the runner reports it as inconclusive.
@@ -150,20 +146,15 @@ GNU Fortran 16.2.0 (Homebrew, macOS arm64, host fallback) drops `depend`
 clauses from combined constructs that begin with `target` (`target teams`,
 `target teams distribute`, `target teams distribute parallel do simd`,
 `target parallel do`); `-fdump-tree-original` shows a bare `target nowait`.
-A standalone `target nowait depend(...)` keeps the clause. With that compiler
-the `queue`, `queue_taskwait` and `host` forms fail like their controls, and
-the `lifetime` form crashes (it passes with the asynchronous clauses removed),
-so GNU Fortran must not be used for OpenMP-offload builds of XNet. XNet's Make
-configuration selects OpenMP offload only for Cray Fortran.
+A standalone `target nowait depend(...)` keeps the clause. GNU Fortran
+16.2.0 must be avoided for XNet OpenMP offload. The stock Make offload flag
+is supplied for Cray Fortran. Make also accepts other compiler selections and
+user-supplied flags, which do not establish compatibility.
 
-Cray Fortran 21.0.4 with ROCm 7.0.2 on a Frontier MI250X GCD keeps the
-dependences: `queue`, `queue_taskwait`, `host` and `lifetime` pass in both
-modes and `queue_no_depend` is detected. The `lifetime` result shows that this
-compiler resolves map-clause items when it creates the task. It blocks the host
-thread while enqueueing a `nowait` target task whose dependence is still
-outstanding. `queue_no_join` is not detected: its plain `target update from`
-returned only after the outstanding consumer finished. `host_no_join` is not
-detected either; its enqueue time equals its run time, so the host tasks ran
-before the enqueue returned. A missing join therefore cannot be observed with
-this probe on that compiler (issue 65 records the measurements). No other
-compiler has been checked; run the probe before using one.
+The earlier Cray Fortran 21.0.4 / ROCm 7.0.2 Frontier run detected a missing
+consumer dependence. The plain update in `queue_no_join` completed after the
+consumer. In `host_no_join` the host tasks completed during enqueue. These
+missing-join controls were inconclusive. The earlier lifetime result did not
+show that work was still pending when the routine returned. The current
+production lifetime form joins within the scope, and a separate control omits
+that join.

@@ -140,9 +140,22 @@ CCE 21.0.4 at `-O2` inlined `init_interop` at one call site and folded the
 object back to `omp_interop_none` after `interop init`, dropping the
 `targetsync` query; the object is `Volatile` for that reason.
 
-The amdflang path is not yet buildable (see Results). Its intended form,
-with `PROBE_PLAIN_TASKWAIT` replacing `taskwait depend(inout:q)` by a plain
-`taskwait`, is:
+The AFAR 24.4.0 drop builds the probe with OpenMP 6.0 semantics, which allow
+`nowait` on combined target loops, and with `PROBE_PLAIN_JOIN_UPDATE`, which
+drops the redundant `depend` on the final `target update` that AFAR does not
+lower:
+
+```bash
+A=/sw/crusher/ums/compilers/afar/therock-afar-24.4.0-multiarch-10.3.0-a71da8f
+$A/bin/amdclang -O2 -fopenmp --offload-arch=gfx90a -c interop_shim.c
+$A/bin/amdflang -O2 -fopenmp -fopenmp-version=60 --offload-arch=gfx90a -cpp \
+    -DPROBE_OWN_INTEROP_API -DPROBE_C_SHIM -DPROBE_PLAIN_JOIN_UPDATE \
+    interop_probe.F90 interop_shim.o -L$A/lib -lhipblas -lamdhip64 -o interop_probe
+```
+
+The ROCm amdflang builds are not yet possible (see Results). Their intended
+form, with `PROBE_PLAIN_TASKWAIT` replacing `taskwait depend(inout:q)` by a
+plain `taskwait`, is:
 
 ```bash
 R=/opt/rocm-<version>

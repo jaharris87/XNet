@@ -396,7 +396,12 @@ Program interop_probe
     !$omp taskwait depend(inout:q)
 #endif
     Call check(hipStreamSynchronize(ls), 'hipStreamSynchronize(join)')
+#if defined(PROBE_PLAIN_JOIN_UPDATE)
+    ! After the taskwait the dependence is redundant; AFAR 24.4 does not lower depend here.
+    !$omp target update from(z)
+#else
     !$omp target update from(z) depend(inout:q)
+#endif
     t2 = omp_get_wtime()
 
     nbad = Count(z /= gval)

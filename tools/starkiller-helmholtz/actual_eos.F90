@@ -718,30 +718,27 @@ contains
            dscoulda = 0.0_dp
            dscouldz = 0.0_dp
 
-           !..uniform background corrections only
-           !..from yakovlev & shalybkov 1989
-           !..lami is the average ion seperation
-           !..plasg is the plasma coupling parameter
-           z        = forth * pi
-           s        = z * xni
-           dsdd     = z * dxnidd
-           dsda     = z * dxnida
-
-           lami     = 1.0_dp/s**onethird
-           inv_lami = 1.0_dp/lami
-           z        = -onethird * lami
-           lamidd   = z * dsdd/s
-           lamida   = z * dsda/s
-
-           plasg    = zbar*zbar*esqu*ktinv*inv_lami
-           z        = -plasg * inv_lami
-           plasgdd  = z * lamidd
-           plasgda  = z * lamida
-           plasgdt  = -plasg*ktinv * kerg
-           plasgdz  = 2.0_dp * plasg/zbar
-
-           !     TURN ON/OFF COULOMB
            if ( do_coulomb ) then
+              !..uniform background corrections only, from Yakovlev & Shalybkov (1989)
+              !..lami is the average ion separation, plasg is the plasma coupling parameter
+              z        = forth * pi
+              s        = z * xni
+              dsdd     = z * dxnidd
+              dsda     = z * dxnida
+
+              lami     = 1.0_dp/s**onethird
+              inv_lami = 1.0_dp/lami
+              z        = -onethird * lami
+              lamidd   = z * dsdd/s
+              lamida   = z * dsda/s
+
+              plasg    = zbar*zbar*esqu*ktinv*inv_lami
+              z        = -plasg * inv_lami
+              plasgdd  = z * lamidd
+              plasgda  = z * lamida
+              plasgdt  = -plasg*ktinv * kerg
+              plasgdz  = 2.0_dp * plasg/zbar
+
               !...yakovlev & shalybkov 1989 equations 82, 85, 86, 87
               if (plasg .ge. 1.0_dp) then
                  x        = plasg**(0.25_dp)
@@ -797,13 +794,10 @@ contains
                  dscouldz = s * plasgdz
               end if
 
-              ! Disable Coulomb corrections if they cause
-              ! the energy or pressure to go negative.
-
               p_temp = prad + pion + pele + pcoul
               e_temp = erad + eion + eele + ecoul
 
-              if (p_temp .le. 0.0_dp .or. e_temp .le. 0.0_dp) then
+              if (coulomb_cutoff(p_temp,e_temp)) then
 
                  pcoul    = 0.0_dp
                  dpcouldd = 0.0_dp
@@ -1273,9 +1267,7 @@ contains
 
     subroutine actual_eos_cv(temp,den,abar,zbar,ye,cv)
 
-        ! This is a pruned version of actual_eos that only calculates those 
-        ! quantities needed by XNet: electron chemical potential, its derivative
-        ! w.r.t. temperature, and specific heat.
+        ! Calculate the specific heat at constant volume used for self-heating.
 
         implicit none
 
@@ -1299,7 +1291,7 @@ contains
         !..for the interpolations
         integer  :: iat,jat
         real(dp) :: free,df_d,df_t,df_tt
-        real(dp) :: xt,xd,mxt,mxd,fi(36),dfi(16), &
+        real(dp) :: xt,xd,mxt,mxd,fi(36), &
                     si0t,si1t,si2t,si0mt,si1mt,si2mt, &
                     si0d,si1d,si2d,si0md,si1md,si2md, &
                     dsi0t,dsi1t,dsi2t,dsi0mt,dsi1mt,dsi2mt, &
@@ -1321,7 +1313,6 @@ contains
         deni    = 1.0_dp/den
         tempi   = 1.0_dp/temp
         kt      = kerg * temp
-        ktinv   = 1.0_dp/kt
 
         !..radiation section:
         prad    = asoli3 * temp * temp * temp * temp
@@ -1363,23 +1354,6 @@ contains
         si0md =  psi0(mxd)
         si1md = -psi1(mxd)*dd_sav(iat)
         si2md =  psi2(mxd)*dd2_sav(iat)
-
-        !..derivatives of the weight functions
-        !dsi0t =   dpsi0(xt)*dti_sav(jat)
-        !dsi1t =   dpsi1(xt)
-        !dsi2t =   dpsi2(xt)*dt_sav(jat)
-
-        !dsi0mt = -dpsi0(mxt)*dti_sav(jat)
-        !dsi1mt =  dpsi1(mxt)
-        !dsi2mt = -dpsi2(mxt)*dt_sav(jat)
-
-        dsi0d =   dpsi0(xd)*ddi_sav(iat)
-        dsi1d =   dpsi1(xd)
-        dsi2d =   dpsi2(xd)*dd_sav(iat)
-
-        dsi0md = -dpsi0(mxd)*ddi_sav(iat)
-        dsi1md =  dpsi1(mxd)
-        dsi2md = -dpsi2(mxd)*dd_sav(iat)
 
         !..second derivatives of the weight functions
         ddsi0t =   ddpsi0(xt)*dt2i_sav(jat)
@@ -1428,84 +1402,88 @@ contains
         fi(35) = fddtt(iat,jat+1)
         fi(36) = fddtt(iat+1,jat+1)
 
-        !..the free energy
-        !free  = h5( fi, &
-        !   si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-        !   si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-        !..derivative with respect to density
-        df_d  = h5( fi, &
-           si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-           dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
-
-        !..derivative with respect to temperature
-        !df_t = h5( fi, &
-        !   dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
-        !   si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
         !..derivative with respect to temperature**2
         df_tt = h5( fi, &
            ddsi0t, ddsi1t, ddsi2t, ddsi0mt, ddsi1mt, ddsi2mt, &
            si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
 
-        !..the desired electron-positron thermodynamic quantities
-        x       = din * din
-        pele    = x * df_d
-
-        !sele    = -df_t * ye
         dsepdt  = -df_tt * ye
-
-        !eele    = ye*free + temp * sele
         deepdt  = temp * dsepdt
 
-        !..coulomb section:
-        !..uniform background corrections only
-        !..from yakovlev & shalybkov 1989
-        !..plasg is the plasma coupling parameter
-        z        = forth * pi
-        s        = z * xni
+        decouldt = 0.0_dp
+        if (do_coulomb) then
+          ! Pressure and internal energy are needed for the same cutoff as in actual_eos.
+          dsi0d =   dpsi0(xd)*ddi_sav(iat)
+          dsi1d =   dpsi1(xd)
+          dsi2d =   dpsi2(xd)*dd_sav(iat)
+          dsi0md = -dpsi0(mxd)*ddi_sav(iat)
+          dsi1md =  dpsi1(mxd)
+          dsi2md = -dpsi2(mxd)*dd_sav(iat)
 
-        lami     = 1.0_dp/s**onethird
-        inv_lami = 1.0_dp/lami
+          dsi0t =   dpsi0(xt)*dti_sav(jat)
+          dsi1t =   dpsi1(xt)
+          dsi2t =   dpsi2(xt)*dt_sav(jat)
+          dsi0mt = -dpsi0(mxt)*dti_sav(jat)
+          dsi1mt =  dpsi1(mxt)
+          dsi2mt = -dpsi2(mxt)*dt_sav(jat)
 
-        plasg    = zbar*zbar*esqu*ktinv*inv_lami
-        plasgdt  = -plasg*ktinv * kerg
+          df_d = h5(fi, &
+             si0t,  si1t,  si2t,  si0mt,  si1mt,  si2mt, &
+             dsi0d, dsi1d, dsi2d, dsi0md, dsi1md, dsi2md)
+          free = h5(fi, &
+             si0t, si1t, si2t, si0mt, si1mt, si2mt, &
+             si0d, si1d, si2d, si0md, si1md, si2md)
+          df_t = h5(fi, &
+             dsi0t, dsi1t, dsi2t, dsi0mt, dsi1mt, dsi2mt, &
+             si0d,  si1d,  si2d,  si0md,  si1md,  si2md)
 
-        !     TURN ON/OFF COULOMB
-        !...yakovlev & shalybkov 1989 equations 82, 85, 86, 87
-        if (plasg .ge. 1.0_dp) then
-          x        = plasg**(0.25_dp)
-          y        = avo_eos * ytot1 * kerg
-          ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
-          pcoul    = onethird * den * ecoul
+          x    = din * din
+          pele = x * df_d
+          sele = -df_t * ye
+          eele = ye*free + temp * sele
 
-          y        = avo_eos*ytot1*kt*(a1 + 0.25_dp/plasg*(b1*x - c1/x))
-          decouldt = y * plasgdt + ecoul/temp
+          !..uniform background corrections only, from Yakovlev & Shalybkov (1989)
+          ! Reuse the inverse temperature in the coupling parameter and energy derivative.
+          ktinv    = tempi/kerg
+          z        = forth * pi
+          s        = z * xni
+          lami     = 1.0_dp/s**onethird
+          inv_lami = 1.0_dp/lami
+          plasg    = zbar*zbar*esqu*ktinv*inv_lami
+          plasgdt  = -plasg*ktinv * kerg
 
-        !...yakovlev & shalybkov 1989 equations 102, 103, 104
-        else if (plasg .lt. 1.0_dp) then
-          x        = plasg*sqrt(plasg)
-          y        = plasg**b2
-          z        = c2 * x - onethird * a2 * y
-          pcoul    = -pion * z
-          ecoul    = 3.0_dp * pcoul/den
+          ecoul = 0.0_dp
+          pcoul = 0.0_dp
+          !...equations 82, 85, 86, 87
+          if (plasg .ge. 1.0_dp) then
+            x        = plasg**(0.25_dp)
+            y        = avo_eos * ytot1 * kerg
+            ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
+            pcoul    = onethird * den * ecoul
 
-          s        = 1.5_dp*c2*x/plasg - onethird*a2*b2*y/plasg
-          dpcouldt = -dpiondt*z - pion*s*plasgdt
+            y        = avo_eos*ytot1*kt*(a1 + 0.25_dp/plasg*(b1*x - c1/x))
+            decouldt = y * plasgdt + ecoul*tempi
 
-          s        = 3.0_dp/den
-          decouldt = s * dpcouldt
-        end if
+          !...equations 102, 103, 104
+          else if (plasg .lt. 1.0_dp) then
+            x        = plasg*sqrt(plasg)
+            y        = plasg**b2
+            z        = c2 * x - onethird * a2 * y
+            pcoul    = -pion * z
 
-        ! Disable Coulomb corrections if they cause
-        ! the energy or pressure to go negative.
+            s        = 1.5_dp*c2*x/plasg - onethird*a2*b2*y/plasg
+            dpcouldt = -dpiondt*z - pion*s*plasgdt
 
-        p_temp = prad + pion + pele + pcoul
-        e_temp = 0.0_dp
-        !e_temp = erad + eion + eele + ecoul
+            s        = 3.0_dp/den
+            ecoul    = s * pcoul
+            decouldt = s * dpcouldt
+          end if
 
-        if (p_temp .le. 0.0_dp ) then
-          decouldt = 0.0_dp
+          erad = 3.0_dp * prad/den
+          eion = 1.5_dp * pion/den
+          p_temp = prad + pion + pele + pcoul
+          e_temp = erad + eion + eele + ecoul
+          if (coulomb_cutoff(p_temp,e_temp)) decouldt = 0.0_dp
         end if
 
         !..the specific heat at constant volume (c&g 9.92)
@@ -1514,13 +1492,24 @@ contains
     end subroutine actual_eos_cv
 
 
-    subroutine actual_eos_init
+    pure logical function coulomb_cutoff(pressure,energy)
+        ! Discard the correction if either corrected total is non-positive.
+        implicit none
+        !XDIR XROUTINE_SEQ
+        real(dp), intent(in) :: pressure, energy
+
+        coulomb_cutoff = pressure .le. 0.0_dp .or. energy .le. 0.0_dp
+    end function coulomb_cutoff
+
+
+    subroutine actual_eos_init(include_coulomb)
 
         use xnet_parallel, only: parallel_bcast, parallel_IOProcessor
         use xnet_util, only: xnet_terminate
 
         implicit none
 
+        logical, optional, intent(in) :: include_coulomb
         real(dp) :: dth, dt2, dti, dt2i
         real(dp) :: dd, dd2, ddi, dd2i
         real(dp) :: tsav, dsav
@@ -1579,6 +1568,7 @@ contains
 
         input_is_constant = .true.
         do_coulomb = .true.
+        if (present(include_coulomb)) do_coulomb = include_coulomb
         ttol = 1.0e-8_dp
         dtol = 1.0e-8_dp
 

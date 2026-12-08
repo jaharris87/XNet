@@ -481,6 +481,12 @@ to zero when omitted:
 )
 ```
 
+For an EOS Coulomb check, run both `api_consumer Data_alpha 1 1` and
+`gpu_consumer Data_alpha 1 1 0` with `XNET_TEST_ICOULOMB=0` in the environment.
+Compare the physical output for lanes 1, 3 and 4 of CPU `first` and GPU
+`owned_device_first` using the limits below. Keep a default-on run as a check
+that disabling the correction changes the self-heating result.
+
 Each process requires a real device region and checks that XNet preserves
 the application's selected device. It initializes once with XNet-owned
 resources, then again with an application-owned nonblocking stream and BLAS

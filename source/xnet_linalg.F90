@@ -35,7 +35,7 @@ Module xnet_linalg
     cublasDtrsm_v2, &
     cublasDgeam, &
     cublasDdgmm, &
-    CUBLAS_OP_N, CUBLAS_OP_T, &
+    CUBLAS_STATUS_SUCCESS, CUBLAS_OP_N, CUBLAS_OP_T, &
     CUBLAS_SIDE_LEFT, &
     CUBLAS_FILL_MODE_UPPER, &
     CUBLAS_DIAG_NON_UNIT
@@ -1851,7 +1851,8 @@ Contains
     Type(C_PTR)                     :: da_array, dipiv_array, dinfo
 #endif
 #if defined(XNET_LA_CUBLAS)
-    Integer                         :: ierr
+    Integer(C_INT)                  :: ierr
+    Character(64)                   :: message
     Type(C_PTR)                     :: dipiv0
 #elif defined(XNET_LA_ROCM)
     Integer(C_INT64_T)              :: stridea, strideipiv
@@ -1883,6 +1884,10 @@ Contains
       dipiv0 = C_NULL_PTR
       ierr = cublasDgetrfBatched &
              ( cublas_handle, n, da_array, lda, dipiv0, dinfo, batchcount )
+    EndIf
+    If ( ierr /= CUBLAS_STATUS_SUCCESS ) Then
+      Write(message,'(a,i0)') 'cublasDgetrfBatched failed with status ',ierr
+      Call xnet_terminate(trim(message),ierr)
     EndIf
 #elif defined(XNET_LA_ROCM)
     If ( .not. lpiv ) Call xnet_terminate &
@@ -1958,7 +1963,8 @@ Contains
 
 #if defined(XNET_LA_CUBLAS)
     Integer(C_INT)                  :: itrans
-    Integer                         :: ierr
+    Integer(C_INT)                  :: ierr
+    Character(64)                   :: message
     Type(C_PTR)                     :: da_array, db_array, dipiv0, hinfo
 #elif defined(XNET_LA_ROCM)
     Integer(C_INT)                  :: itrans
@@ -1994,6 +2000,10 @@ Contains
       dipiv0 = C_NULL_PTR
       ierr = cublasDgetrsBatched &
              ( cublas_handle, itrans, n, nrhs, da_array, lda, dipiv0, db_array, ldb, hinfo, batchcount )
+    EndIf
+    If ( ierr /= CUBLAS_STATUS_SUCCESS ) Then
+      Write(message,'(a,i0)') 'cublasDgetrsBatched failed with status ',ierr
+      Call xnet_terminate(trim(message),ierr)
     EndIf
 #elif defined(XNET_LA_ROCM)
     If ( .not. lpiv ) Call xnet_terminate &

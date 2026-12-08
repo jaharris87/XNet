@@ -73,6 +73,10 @@
 ! tasks in issue order; a synchronous update with a wait clause waits for the
 ! earlier tasks on the locator; a standalone wait waits for all child tasks of
 ! the encountering task. Vendor-library streams are not ordered by these tasks.
+! Routines may return while their tasks still name automatic arrays or local
+! pointers; this relies on the compiler resolving map-clause items when the task
+! is created (the lifetime form of test/qualification/omp_tasks checks this).
+! Pass a variable, not a literal, as N, and use XWAIT_QUEUE for a standalone wait.
 #define XASYNC(N)          nowait depend(inout:N)
 #define XWAIT(N)           depend(inout:N)
 #define XWAIT_QUEUE(N)     taskwait

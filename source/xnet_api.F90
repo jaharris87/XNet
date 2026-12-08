@@ -222,6 +222,8 @@ Contains
     EndIf
     Call evolve_initialize(controls%data_dir,api_history_points)
     Call copy_network_data(network)
+    ! Return to the application with the initialization transfers complete.
+    !XDIR XWAIT_QUEUE(gpu_queue)
 
     api_state = api_ready
     ierr = xnet_success

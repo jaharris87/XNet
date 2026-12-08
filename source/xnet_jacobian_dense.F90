@@ -96,6 +96,10 @@ Contains
 
     !XDIR XENTER_DATA XASYNC(gpu_queue) &
     !XDIR XCOPYIN(dydotdy,jac,rhs,indx,info,diag0,mult1,pivot)
+#if defined(XNET_OMP_OL)
+    ! dev_ptr below needs these mappings; an asynchronous OpenMP enter data maps when its task runs.
+    !$omp taskwait
+#endif
 
     Allocate (hjac(nzbatchmx))
     Allocate (hrhs(nzbatchmx))

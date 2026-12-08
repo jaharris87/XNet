@@ -244,16 +244,17 @@ Contains
     hb = C_LOC( pb )
     hc = C_LOC( pc )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
                .AND. device_is_present( hb, mydevice, sizeof_b ) &
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
 
@@ -433,16 +434,17 @@ Contains
     hb = C_LOC( pb )
     hc = C_LOC( pc )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
                .AND. device_is_present( hb, mydevice, sizeof_b ) &
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
 
@@ -542,16 +544,17 @@ Contains
     hb = C_LOC( pb )
     hc = C_LOC( pc )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha, mydevice, sizeof_a ) &
                .AND. device_is_present( hb, mydevice, sizeof_b ) &
                .AND. device_is_present( hc, mydevice, sizeof_c )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       itransa = itrans_from_char( transa )
       itransb = itrans_from_char( transb )
 
@@ -734,16 +737,17 @@ Contains
     hy = C_LOC( py )
     hxy = C_LOC( pxy )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( hx,  mydevice, sizeof_x  ) &
                .AND. device_is_present( hy,  mydevice, sizeof_y  ) &
                .AND. device_is_present( hxy, mydevice, sizeof_xy )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       dx = dev_ptr( px(1) )
       dy = dev_ptr( py(1) )
       dxy = dev_ptr( pxy(1) )
@@ -1113,6 +1117,12 @@ Contains
     hwork = C_LOC( pwork )
     hinfo = C_LOC( pinfo )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
                .AND. device_is_present( hb,    mydevice, sizeof_b    ) &
                .AND. device_is_present( htau,  mydevice, sizeof_tau  ) &
@@ -1120,11 +1130,6 @@ Contains
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       itrans = itrans_from_char( trans )
 
       da = dev_ptr( pa(1,1) )
@@ -1357,17 +1362,18 @@ Contains
     hipiv = C_LOC( pipiv )
     hinfo = C_LOC( pinfo )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
                .AND. device_is_present( hwork, mydevice, sizeof_work ) &
                .AND. device_is_present( hipiv, mydevice, sizeof_ipiv ) &
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       Call LUDecomp_GPU( m, n, a, lda, work, lwork, ipiv, info )
 #if defined(XNET_OMP_OL)
       Call stream_sync( stream )
@@ -1487,17 +1493,18 @@ Contains
     hipiv = C_LOC( pipiv )
     hinfo = C_LOC( pinfo )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
                .AND. device_is_present( hb,    mydevice, sizeof_b    ) &
                .AND. device_is_present( hipiv, mydevice, sizeof_ipiv ) &
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       Call LUBksub_GPU( trans, n, nrhs, a, lda, ipiv, b, ldb, info )
 #if defined(XNET_OMP_OL)
       Call stream_sync( stream )
@@ -1624,17 +1631,18 @@ Contains
     hipiv = C_LOC( pipiv )
     hinfo = C_LOC( pinfo )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
                .AND. device_is_present( hb,    mydevice, sizeof_b    ) &
                .AND. device_is_present( hipiv, mydevice, sizeof_ipiv ) &
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
       Call LinearSolve_GPU( trans, n, nrhs, a, lda, ipiv, b, ldb, info, work, lwork )
 #if defined(XNET_OMP_OL)
       Call stream_sync( stream )
@@ -1732,17 +1740,18 @@ Contains
     hipiv = C_LOC( pipiv )
     hinfo = C_LOC( pinfo )
 
+#if defined(XNET_OMP_OL)
+    ! Finish OpenMP target tasks before the presence test (an asynchronous enter data
+    ! maps when its task runs) and before the vendor library or host LAPACK reads the data.
+    !$omp taskwait
+#endif
+
     data_on_device = device_is_present( ha,    mydevice, sizeof_a    ) &
                .AND. device_is_present( hb,    mydevice, sizeof_b    ) &
                .AND. device_is_present( hipiv, mydevice, sizeof_ipiv ) &
                .AND. device_is_present( hinfo, mydevice, sizeof_info )
 
     If ( data_on_device ) Then
-#if defined(XNET_OMP_OL)
-      ! Finish OpenMP target tasks before the vendor library reads their results.
-      !$omp taskwait
-#endif
-
 #if defined(XNET_LA_CUBLAS) || defined(XNET_LA_MAGMA)
       Do i = 1, batchcount
         osa = (i-1) * n + 1

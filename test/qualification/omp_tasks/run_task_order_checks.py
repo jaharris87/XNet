@@ -4,23 +4,23 @@
 Two independent checks are run:
 
 1. Directive inspection. Every source/*.F90 file is preprocessed for OpenMP offload and for
-   OpenACC. In the OpenMP output every target construct other than a structured target data
-   region must carry depend(inout:gpu_queue); constructs with nowait must match the OpenACC
-   async(gpu_queue) clauses one for one, synchronous target updates must match the OpenACC
-   updates with wait(gpu_queue), and taskwait directives must match the OpenACC standalone
-   waits plus the taskwaits written directly before vendor-library calls. The OpenACC output
-   must carry no OpenMP task clauses. Every routine that reaches a vendor-library call in
-   xnet_linalg.F90, directly or through calls, must run a taskwait first with no nowait target
-   construct in between, except the three unbatched *_GPU routines whose callers do it. Four
-   scratch negative controls must be rejected: macros whose async form drops the dependence,
-   xnet_integrate.F90 with the wait clause removed from one update, and xnet_linalg.F90 with
-   the taskwait removed from LUDecomp or from LUBksubBatched_GPU.
+   OpenACC with the ROCm library backend. In the OpenMP output every target construct other
+   than a structured target data region must carry depend(inout:gpu_queue); constructs with
+   nowait must match the OpenACC async(gpu_queue) clauses one for one, synchronous target
+   updates must match the OpenACC updates with wait(gpu_queue), and taskwait directives must
+   match the OpenACC standalone waits plus the taskwaits written directly in the source. The
+   OpenACC output must carry no OpenMP task clauses. A branch-aware scan that follows calls
+   requires a taskwait before each vendor-library call in xnet_linalg.F90, a stream_sync after
+   it before the next target construct, and a wait before each return from xnet_api.F90
+   (see order_problems). Seven scratch negative controls must be rejected.
 2. Runtime ordering. task_order_probe.F90 is built in several forms and run with and without a
    host team: the production queue form joined by a waiting update (queue), the same joined by
-   the standalone queue wait (queue_taskwait), a synchronous reference (sync), and negative
-   controls that drop the consumer dependence or the join. A negative control that still
-   produces the new generation everywhere was not detected at run time on this
-   compiler/runtime/device; it is reported as inconclusive rather than as coverage.
+   the standalone queue wait (queue_taskwait), a synchronous reference (sync), host arrays with
+   the device clause false (host), a routine that returns while its tasks name local storage
+   (lifetime), and negative controls that drop the consumer dependence or the join. A
+   negative control that still produces the new generation everywhere was not detected at
+   run time on this compiler/runtime/device, and one whose production form failed in the
+   same mode tells nothing; both are reported as inconclusive rather than as coverage.
 
 Every form without a negative control must order correctly for the script to succeed.
 Negative-control detection is reported and, with --require-detection, required.
@@ -45,8 +45,13 @@ VARIANTS = {
     "queue_taskwait": ["-DPROBE_TASKWAIT"],
     "queue_no_depend": ["-DPROBE_NO_DEPEND"],
     "queue_no_join": ["-DPROBE_NO_JOIN"],
+    "host": ["-DPROBE_HOST"],
+    "host_no_join": ["-DPROBE_HOST", "-DPROBE_NO_JOIN"],
+    "lifetime": ["-DPROBE_LIFETIME"],
 }
-ORDERED_VARIANTS = ["sync", "queue", "queue_taskwait"]
+ORDERED_VARIANTS = ["sync", "queue", "queue_taskwait", "host", "lifetime"]
+# A negative control is informative only if its production form ordered correctly in that mode.
+CONTROL_REFERENCE = {"queue_no_depend": "queue", "queue_no_join": "queue", "host_no_join": "host"}
 
 
 def preprocess(cpp, source, defines, output, include, cray_filter):
@@ -137,84 +142,254 @@ def queue_counts(omp_texts, acc_texts, explicit_taskwaits):
     return counts, problems
 
 
-def routine_events(text):
-    """Return {routine: [(kind, value, queue_finished)]} for the calls in each routine, in order.
+VENDOR = r"(?:hipblas|rocblas|rocsolver|cublas|cusolver|magma)\w*"
 
-    kind is "vendor" for a hipBLAS/rocBLAS/rocSOLVER/cuBLAS/cuSOLVER/MAGMA call and "call" for
-    any other call. queue_finished is true when a taskwait precedes the call in the routine with
-    no nowait target construct in between. The scan is linear and ignores If/Else branches.
+
+def matching_paren(text, start):
+    """Return the index after the parenthesis that closes the one at text[start]."""
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
+
+
+def code_statements(text):
+    """Yield (line number, kind, statement) for code statements and OpenMP directives.
+
+    Code continuation lines are joined and comments dropped; kind is "omp" or "code".
     """
-    events, stack, finished, pending = {}, [], [], False
-    statements = dict(directive_statements(text, "omp"))
+    directives = dict(directive_statements(text, "omp"))
+    current, start = None, 0
     for number, line in enumerate(text.splitlines(), 1):
-        code = line.split("!", 1)[0] if not line.lstrip().lower().startswith("!$omp") else ""
-        if re.match(r"\s*end\s*(subroutine|function)\b", code, re.I):
-            stack.pop()
-            finished.pop()
+        if number in directives:
+            yield number, "omp", directives[number]
             continue
-        if pending:  # name on the continuation line of "... function &"
-            pending = False
-            stack.append(re.match(r"\s*&?\s*(\w+)", code).group(1).lower())
-            finished.append(False)
-            events.setdefault(stack[-1], [])
+        stripped = line.strip()
+        if stripped.startswith("!") or stripped.startswith("#"):
             continue
-        start = re.match(r"\s*(?:[\w(),*=]+\s+)*(?:subroutine|function)(?:\s+(\w+)|\s*(&)\s*$)", code, re.I)
-        if start and start.group(2):
-            pending = True
+        code = line.split("!", 1)[0].strip()
+        if current is not None:
+            code = code[1:].strip() if code.startswith("&") else code
+            current += " " + code
+        else:
+            current, start = code, number
+        if current.endswith("&"):
+            current = current[:-1].strip()
             continue
-        if start:
-            stack.append(start.group(1).lower())
-            finished.append(False)
-            events.setdefault(stack[-1], [])
-            continue
+        if current:
+            yield start, "code", " ".join(current.lower().split())
+        current = None
+
+
+def simple_events(statement):
+    """Events for one simple code statement: calls, vendor calls, stream syncs and returns."""
+    if re.match(r"return\b", statement):
+        return [("return",)]
+    vendor = re.match(r"(?:call\s+(?:\w+check\s*\(\s*)?|\w+\s*=\s*)(" + VENDOR + r")\s*\(", statement)
+    if vendor:
+        return [("vendor", vendor.group(1))]
+    call = re.match(r"call\s+(\w+)", statement)
+    if call:
+        return [("sync",)] if call.group(1) == "stream_sync" else [("call", call.group(1))]
+    return []
+
+
+def parse_routines(text):
+    """Return {routine: block} where a block is a list of events and nested control structures.
+
+    Structures are ("if", [branch blocks], has_else) and ("do", body block). Select Case is
+    treated as an If with one branch per case. A one-line If becomes an If with one branch.
+    """
+    routines, stack, depth = {}, [], 0
+    for number, kind, statement in code_statements(text):
+        if kind == "code":
+            if re.match(r"end\s*(subroutine|function)\b", statement):
+                depth = max(depth - 1, 0)
+                if depth == 0:
+                    stack = []
+                continue
+            start = re.match(r"(?:[\w(),*=]+\s+)*(?:subroutine|function)\s+(\w+)", statement)
+            if start:
+                depth += 1
+                if depth == 1:  # interface bodies and internal procedures stay with their host
+                    block = []
+                    routines.setdefault(start.group(1), []).append(block)
+                    stack = [block]
+                continue
         if not stack:
             continue
-        statement = statements.get(number)
-        if statement is not None:
-            if statement == "taskwait":
-                finished[-1] = True
-            elif statement.startswith("target") and "nowait" in statement.split():
-                finished[-1] = False
+        block = stack[-1]
+        if kind == "omp":
+            words = statement.split()
+            if words[0] == "taskwait":
+                block.append(("taskwait",))
+            elif words[0] == "target" and words[:2] != ["target", "data"]:
+                block.append(("nowait",) if "nowait" in words else ("target",))
             continue
-        vendor = re.match(r"\s*(?:call\s+|\w+\s*=\s*)(?:\w+check\s*\(\s*)?"
-                          r"((?:hipblas|rocblas|rocsolver|cublas|cusolver|magma)[a-z]\w*)", code, re.I)
-        if vendor:
-            events[stack[-1]].append(("vendor", vendor.group(1).lower(), finished[-1]))
+        label = re.match(r"\w+\s*:\s*(?=(?:if|do|select)\b)", statement)
+        body = statement[label.end():] if label else statement
+        if re.match(r"if\s*\(", body):
+            close = matching_paren(body, body.index("("))
+            rest = body[close:].strip()
+            if rest == "then":
+                branch = []
+                block.append(("if", [branch], False))
+                stack.append(branch)
+            elif rest:
+                block.append(("if", [simple_events(rest)], False))
             continue
-        for callee in re.findall(r"\bcall\s+(\w+)", code, re.I):
-            events[stack[-1]].append(("call", callee.lower(), finished[-1]))
-    return events
-
-
-# Public routines that call the library without waiting; their callers must finish the queue.
-# Each is called only from xnet_linalg.F90 wrappers that run the taskwait first.
-UNWAITED_LIBRARY_ROUTINES = {"ludecomp_gpu", "lubksub_gpu", "linearsolve_gpu"}
-
-
-def library_order_problems(omp_texts):
-    """Report routines that reach a vendor-library call while OpenMP target tasks may be outstanding.
-
-    Vendor calls are taken from xnet_linalg.F90 only; calls are followed through every source.
-    """
-    routines = {}
-    for name, text in omp_texts.items():
-        for routine, events in routine_events(text).items():
-            if name != "xnet_linalg.F90":
-                events = [event for event in events if event[0] != "vendor"]
-            routines.setdefault(routine, []).extend((name, *event) for event in events)
-    exposed, changed = {}, True
-    while changed:
-        changed = False
-        for routine, events in routines.items():
-            if routine in exposed:
+        if re.match(r"(else\s*if\s*\(.*\)\s*then|case\s*\()", body) or body in ("else", "case default"):
+            if len(stack) < 2 or not stack[-2] or stack[-2][-1][0] != "if":
                 continue
-            for name, kind, value, queue_finished in events:
-                if not queue_finished and (kind == "vendor" or value in exposed):
-                    exposed[routine] = f"{name}: {routine} -> {value}"
-                    changed = True
-                    break
-    return [f"library call without a preceding taskwait: {path}"
-            for routine, path in sorted(exposed.items()) if routine not in UNWAITED_LIBRARY_ROUTINES]
+            parent = stack[-2][-1]
+            branch = []
+            parent[1].append(branch)
+            if body in ("else", "case default"):
+                stack[-2][-1] = (parent[0], parent[1], True)
+            stack[-1] = branch
+            continue
+        if re.match(r"select\s+case\b", body):
+            block.append(("if", [], False))
+            stack.append([])  # statements before the first case are not executed
+            continue
+        if re.match(r"end\s*(if|select)\b", body):
+            if len(stack) > 1:
+                stack.pop()
+            continue
+        if re.match(r"do\b", body):
+            loop = []
+            block.append(("do", loop))
+            stack.append(loop)
+            continue
+        if re.match(r"end\s*do\b", body):
+            if len(stack) > 1:
+                stack.pop()
+            continue
+        block.extend(simple_events(body))
+    return routines
+
+
+# Unbatched routines that call the library without waiting; their callers in xnet_linalg.F90
+# finish the queue first and synchronize the library stream afterwards.
+UNWAITED_LIBRARY_ROUTINES = {"ludecomp_gpu", "lubksub_gpu", "linearsolve_gpu"}
+# Batched LU factorization leaves the library stream unsynchronized; its factors are read only
+# by the batched solve on the same stream, which synchronizes, or after the idiag >= 6 sync.
+UNSYNCED_LIBRARY_ROUTINES = {"ludecompbatched_gpu"}
+
+
+def order_problems(omp_texts):
+    """Report ordering defects around vendor-library calls and at xnet_api returns.
+
+    State along each path: tasks possibly outstanding from any source (outstanding), tasks
+    launched in this routine or left by a callee (own), and library work on XNet's stream not
+    yet synchronized (unsynced). A taskwait or a synchronous dependent target construct ends
+    outstanding and own; Call stream_sync ends unsynced. Branches merge by "any path".
+    Checked: a vendor call in xnet_linalg.F90 with outstanding tasks; a target construct with
+    unsynced library work; a Return or End in xnet_api.F90 with own tasks outstanding.
+    """
+    routines, files = {}, {}
+    for name, text in omp_texts.items():
+        for routine, blocks in parse_routines(text).items():
+            if name != "xnet_linalg.F90":
+                blocks = [strip_vendor(block) for block in blocks]
+            routines.setdefault(routine, []).extend(blocks)
+            files.setdefault(routine, name)
+    memo, active, problems = {}, set(), set()
+
+    def merge(a, b):
+        return tuple(x or y for x, y in zip(a, b))
+
+    def run_routine(routine, entry):
+        key = (routine, entry)
+        if key in memo:
+            return memo[key]
+        if routine not in routines or key in active:
+            return (entry[0], False, entry[1]), set()
+        active.add(key)
+        exit_state, found = None, set()
+        for block in routines[routine]:
+            state, block_exit, block_found = run(block, (entry[0], False, entry[1]), routine)
+            final = merge(state, block_exit) if block_exit else state
+            if files[routine] == "xnet_api.F90" and final[1]:
+                block_found.add(f"xnet_api.F90: {routine} returns with its target tasks outstanding")
+            exit_state = merge(exit_state, final) if exit_state else final
+            found |= block_found
+        active.discard(key)
+        memo[key] = ((exit_state[0], exit_state[1], exit_state[2]), found)
+        return memo[key]
+
+    def run(block, state, routine):
+        """Interpret a block; return (state at end, merged state at returns or None, problems)."""
+        returned, found = None, set()
+        for event in block:
+            outstanding, own, unsynced = state
+            kind = event[0]
+            if kind in ("taskwait", "target", "nowait"):
+                if kind != "taskwait" and unsynced:
+                    found.add(f"{files[routine]}: {routine}: target construct before stream_sync after library work")
+                state = (True, True, unsynced) if kind == "nowait" else (False, False, unsynced)
+            elif kind == "sync":
+                state = (outstanding, own, False)
+            elif kind == "vendor":
+                if outstanding:
+                    found.add(f"{files[routine]}: {routine}: {event[1]} without a preceding taskwait")
+                state = (outstanding, own, True)
+            elif kind == "call":
+                (c_out, c_own, c_unsynced), c_found = run_routine(event[1], (outstanding, unsynced))
+                found |= {f"{routine} -> {problem}" for problem in c_found}
+                if event[1] in UNSYNCED_LIBRARY_ROUTINES:
+                    c_unsynced = unsynced
+                state = (c_out, own or c_own, c_unsynced)
+            elif kind == "return":
+                if files[routine] == "xnet_api.F90" and own:
+                    found.add(f"xnet_api.F90: {routine} returns with its target tasks outstanding")
+                returned = merge(returned, state) if returned else state
+            elif kind == "if":
+                ends = [] if event[2] else [state]
+                for branch in event[1]:
+                    end, branch_returned, branch_found = run(branch, state, routine)
+                    ends.append(end)
+                    found |= branch_found
+                    if branch_returned:
+                        returned = merge(returned, branch_returned) if returned else branch_returned
+                merged = ends[0]
+                for end in ends[1:]:
+                    merged = merge(merged, end)
+                state = merged
+            elif kind == "do":
+                first, returned_1, found_1 = run(event[1], state, routine)
+                second, returned_2, found_2 = run(event[1], merge(state, first), routine)
+                found |= found_1 | found_2
+                for value in (returned_1, returned_2):
+                    if value:
+                        returned = merge(returned, value) if returned else value
+                state = merge(state, second)
+        return state, returned, found
+
+    for routine in routines:
+        entry_outstanding = routine not in UNWAITED_LIBRARY_ROUTINES
+        problems |= run_routine(routine, (entry_outstanding, False))[1]
+    return sorted(problems, key=len)
+
+
+def strip_vendor(block):
+    """Drop vendor events (outside xnet_linalg.F90 they are handle setup, not ordered work)."""
+    out = []
+    for event in block:
+        if event[0] == "vendor":
+            continue
+        if event[0] == "if":
+            out.append(("if", [strip_vendor(branch) for branch in event[1]], event[2]))
+        elif event[0] == "do":
+            out.append(("do", strip_vendor(event[1])))
+        else:
+            out.append(event)
+    return out
 
 
 def preprocess_tree(args, source_dir, work, tag):
@@ -244,6 +419,21 @@ def drop_taskwait(text, routine_start):
     return text[:match.start()] + text[match.end():]
 
 
+def in_routine(text, routine_start, *pairs):
+    """Replace old/new pairs once each, in order, within one routine (a scratch negative control)."""
+    start = text.index(routine_start)
+    end = text.index("End Subroutine", start)
+    body = text[start:end]
+    position = 0
+    for old, new in zip(pairs[::2], pairs[1::2]):
+        index = body.find(old, position)
+        if index < 0:
+            raise SystemExit(f"text for the {routine_start} control not found")
+        body = body[:index] + new + body[index + len(old):]
+        position = index + len(new)
+    return text[:start] + body + text[end:]
+
+
 def directive_checks(args, work):
     """Inspect the production directives and reject the scratch negative controls."""
     source_dir = ROOT / "source"
@@ -251,7 +441,8 @@ def directive_checks(args, work):
     failures = 0
     omp_texts, acc_texts = preprocess_tree(args, source_dir, work, "production")
     counts, problems = queue_counts(omp_texts, acc_texts, explicit)
-    problems += library_order_problems(omp_texts)
+    problems += order_problems(omp_texts)
+    baseline = set(problems)
     failures += bool(problems)
     summary = " ".join(f"{k}={v}" for k, v in counts.items()) + f" library_taskwaits={explicit}"
     print(f"DIRECTIVES {'production':12s} {'PASS' if not problems else 'FAIL'} {summary}")
@@ -262,6 +453,7 @@ def directive_checks(args, work):
     macros = (source_dir / "xnet_macros.fh").read_text()
     integrate = (source_dir / "xnet_integrate.F90").read_text()
     linalg = (source_dir / "xnet_linalg.F90").read_text()
+    api = (source_dir / "xnet_api.F90").read_text()
     async_line = "#define XASYNC(N)          nowait depend(inout:N)"
     wait_update = re.search(r"!XDIR XUPDATE XWAIT\(gpu_queue\) &", integrate)
     if async_line not in macros or wait_update is None:
@@ -272,6 +464,17 @@ def directive_checks(args, work):
                     + integrate[wait_update.end():]},
         "no_lu_wait": {"xnet_linalg.F90": drop_taskwait(linalg, "Subroutine LUDecomp(")},
         "no_bksub_wait": {"xnet_linalg.F90": drop_taskwait(linalg, "Subroutine LUBksubBatched_GPU(")},
+        "branch_wait": {"xnet_linalg.F90": in_routine(
+            linalg, "Subroutine LUBksubBatched_GPU(",
+            "      lpiv = .true.\n    EndIf\n\n#if defined(XNET_OMP_OL)\n",
+            "      lpiv = .true.\n\n#if defined(XNET_OMP_OL)\n", "#endif\n", "#endif\n    EndIf\n")},
+        "no_stream_sync": {"xnet_linalg.F90": in_routine(
+            linalg, "Subroutine LUBksubBatched_GPU(", "    Call stream_sync( stream )\n", "")},
+        "api_join": {"xnet_api.F90": in_routine(
+            api, "Subroutine evolve_batch(",
+            "    EndIf\n    ! With host arrays, OpenMP offload runs the loops above as deferred host target tasks.\n"
+            "    !XDIR XWAIT_QUEUE(gpu_queue)\n",
+            "      !XDIR XWAIT_QUEUE(gpu_queue)\n    EndIf\n")},
     }
     for name, replacements in mutants.items():
         scratch = work / f"scratch-{name}"
@@ -281,7 +484,7 @@ def directive_checks(args, work):
         omp_texts, acc_texts = preprocess_tree(args, scratch, work, f"mutant-{name}")
         # Count the scratch tree's own library taskwaits so only the ordering checks can reject it.
         _, problems = queue_counts(omp_texts, acc_texts, explicit_taskwait_count(scratch))
-        problems += library_order_problems(omp_texts)
+        problems = [problem for problem in problems + order_problems(omp_texts) if problem not in baseline]
         failures += not problems
         state = f"DETECTED ({len(problems)} problems): {problems[0]}" if problems else "NOT DETECTED"
         print(f"DIRECTIVES {name:12s} {state}")
@@ -290,7 +493,7 @@ def directive_checks(args, work):
 
 def probe_checks(args, work):
     """Build and run the probe variants; return (failures, undetected negative controls)."""
-    failures, undetected = 0, 0
+    failures, undetected, passed = 0, 0, set()
     launcher = shlex.split(args.launcher) if args.launcher else []
     env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
     for variant, defines in VARIANTS.items():
@@ -323,7 +526,12 @@ def probe_checks(args, work):
                 failures += 1
             elif variant in ORDERED_VARIANTS:
                 failures += ordered != "PASS"
+                if ordered == "PASS":
+                    passed.add((variant, mode))
                 print(f"PROBE {variant:16s} {mode:6s} {'PASS' if ordered == 'PASS' else 'FAIL'} {summary}")
+            elif (CONTROL_REFERENCE[variant], mode) not in passed:
+                undetected += 1
+                print(f"PROBE {variant:16s} {mode:6s} NO REFERENCE ({CONTROL_REFERENCE[variant]} failed) {summary}")
             elif ordered == "FAIL":
                 print(f"PROBE {variant:16s} {mode:6s} DETECTED {summary}")
             else:

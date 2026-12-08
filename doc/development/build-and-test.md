@@ -140,13 +140,24 @@ In OpenMP-offload builds the async-queue directive macros become target tasks
 ([issue 65](https://github.com/jaharris87/XNet/issues/65)): an OpenACC
 `async(gpu_queue)` becomes `nowait depend(inout:gpu_queue)`, a `wait(gpu_queue)`
 clause on an update becomes `depend(inout:gpu_queue)`, and a standalone queue
-wait becomes `taskwait`. Linear-algebra wrappers run `taskwait` before each
-vendor-library call and synchronize XNet's library stream after it. OpenACC and
-CPU preprocessing are unchanged. The ordering relies on the compiler keeping
-`depend` clauses on combined `target teams distribute` constructs: GNU Fortran
-16.2.0 drops them, so it must not be used for OpenMP-offload builds of this
-code. See [`test/qualification/omp_tasks/README.md`](../../test/qualification/omp_tasks/README.md)
-for the mapping, the ordering checks and the compilers they have been run with.
+wait becomes `taskwait`. With the HIP/ROCm library backend, the linear-algebra
+wrappers run `taskwait` before each hipBLAS or rocSOLVER call and synchronize
+XNet's library stream after it; OpenMP offload with the cuBLAS or MAGMA backend
+configures but is untested, and several of its wrappers lack those
+synchronizations. CPU preprocessing is unchanged. OpenACC gains one queue wait
+at the end of `xnet_initialize`, and two existing waits in `xnet_api.F90` now
+also run when the caller passes host arrays.
+
+Only Cray Fortran 21.0.4 with ROCm 7.0.2 has been checked. The ordering relies
+on the compiler keeping `depend` clauses on combined `target teams distribute`
+constructs (GNU Fortran 16.2.0 drops them, so it must not be used for
+OpenMP-offload builds of this code) and on map-clause items being resolved when
+a target task is created, because routines return while their tasks still name
+automatic arrays and local pointers. Run the ordering probe before using another
+compiler. XNet's timers bracket host code, so in these builds a routine's timer
+includes only enqueue and blocking time, and queued work is charged to the next
+wait. See [`test/qualification/omp_tasks/README.md`](../../test/qualification/omp_tasks/README.md)
+for the mapping, the ordering checks and their limits.
 
 ## Perlmutter NVIDIA CPU OpenMP stack workaround
 

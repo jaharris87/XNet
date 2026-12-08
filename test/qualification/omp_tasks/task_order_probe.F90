@@ -111,7 +111,10 @@ Contains
       t1 = omp_get_wtime()
 
       ! Join and read the result.
-#if defined(PROBE_TASKWAIT)
+#if defined(PROBE_NO_DEPEND)
+      ! The control drops only the producer/consumer order. Finish both tasks before observation.
+      !$omp taskwait
+#elif defined(PROBE_TASKWAIT)
       !XDIR XWAIT_QUEUE(probe_queue)
 #endif
       !XDIR XUPDATE PROBE_JOIN &

@@ -109,10 +109,11 @@ deallocations, and remove library stream synchronization. Separate checks
 require the joins around the Jacobian mapping lookup, LU diagnostic transfer,
 warning reduction, cross-section scratch release and two named deallocations.
 
-The inspection checks source directives. It does not infer the lifetime of
-every mapped object, detect arbitrary host reads, or inspect vendor calls
-outside `xnet_linalg.F90`. The compiler and runtime probes supply separate
-evidence.
+The inspection checks source directives and the listed mutations. The
+call scan does not model every stream join, including the post-call joins
+in `LUDecomp`, `LUBksub` and `MatrixMatrixAdd`. Other limits include
+unlisted host reads, mapped object lifetimes and vendor calls outside
+`xnet_linalg.F90`. The compiler and runtime probes supply separate evidence.
 
 **Runtime probe.** `task_order_probe.F90` uses the production macros. Each
 generation writes a new tag into the input, runs a producer loop that delays
@@ -128,7 +129,7 @@ does in GPU builds.
 | `sync` | device loops, synchronous | none needed | reference |
 | `queue` | device loops, `nowait depend(inout:q)` | update with `depend(inout:q)` | production |
 | `queue_taskwait` | device loops, `nowait depend(inout:q)` | `taskwait`, then plain update | production |
-| `queue_no_depend` | consumer `nowait` only | update with `depend(inout:q)` | negative control |
+| `queue_no_depend` | consumer `nowait` only | join both tasks before reading the result | negative control |
 | `queue_no_join` | device loops, `nowait depend(inout:q)` | plain update | negative control |
 | `host` | host arrays, device clause false, `nowait depend(inout:q)`; per-element delay divided by the 4096 elements | `taskwait` | production (`xnet_api` host path) |
 | `host_no_join` | as `host` | none | negative control |

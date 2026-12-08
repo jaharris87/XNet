@@ -39,6 +39,7 @@ CRAY_FILTER = ROOT / "make" / "crayftn_cpp.sh"
 OMP_OL = ["-DXNET_GPU", "-DXNET_HIP", "-DXNET_LA_ROCM", "-DXNET_OMP_OL"]
 OACC = ["-DXNET_GPU", "-DXNET_HIP", "-DXNET_LA_ROCM", "-DXNET_OACC"]  # same backend as OMP_OL
 QUEUE_DEPEND = "depend(inout:gpu_queue)"
+PROBE_ELEMENTS = 4096
 VARIANTS = {
     "sync": ["-DPROBE_SYNC"],
     "queue": [],
@@ -575,7 +576,8 @@ def probe_result(run, variant, mode, args):
         raise ValueError("missing or malformed stale counts") from error
     if (stale, elements, first) == (0, 0, 0):
         ordered, status = "PASS", 0
-    elif 0 < stale <= args.generations and elements >= stale and 1 <= first <= args.generations - stale + 1:
+    elif (0 < stale <= args.generations and stale <= elements <= stale * PROBE_ELEMENTS
+          and 1 <= first <= args.generations - stale + 1):
         ordered, status = "FAIL", 1
     else:
         raise ValueError("contradictory stale counts")
@@ -593,15 +595,15 @@ def probe_checks(args, work):
         env["OMP_TARGET_OFFLOAD"] = "MANDATORY"
     for variant, defines in VARIANTS.items():
         directory = work / variant
-        directory.mkdir(exist_ok=True)
+        directory.mkdir()
         source = directory / "task_order_probe.f90"
         preprocess(args.cpp, PROBE, ["-DXNET_OMP_OL"] + defines, source, ROOT / "source", args.cray_filter)
         executable = directory / "task_order_probe"
         build = subprocess.run([args.fc, *shlex.split(args.fflags), str(source), "-o", str(executable)],
                                cwd=directory, text=True, capture_output=True, check=False)
         (directory / "build.log").write_text(build.stdout + build.stderr)
-        if build.returncode != 0:
-            print(f"PROBE {variant:16s} BUILD FAILED (see {directory / 'build.log'})")
+        if build.returncode != 0 or not executable.is_file() or not os.access(executable, os.X_OK):
+            print(f"PROBE {variant:16s} BUILD FAILED exit={build.returncode} (see {directory / 'build.log'})")
             failures += 1
             continue
         for mode in ("team", "direct"):
@@ -660,8 +662,10 @@ def main():
         parser.error("threads, delay and generations must be positive")
     if args.skip_probe and (args.require_detection or args.require_offload):
         parser.error("runtime requirements need the runtime probe")
-    args.work_dir.mkdir(parents=True, exist_ok=True)
     work = args.work_dir.resolve()
+    if work.exists() and (not work.is_dir() or any(work.iterdir())):
+        parser.error("--work-dir must be new or empty")
+    work.mkdir(parents=True, exist_ok=True)
     print(f"Task-order checks in {work}", flush=True)
     failures = directive_checks(args, work)
     undetected = 0

@@ -1,5 +1,6 @@
 """Validation of the OpenMP ordering probe's process result."""
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -35,6 +36,7 @@ def test_valid_result():
     (REPORT.replace("offloaded T", "offloaded F"), 0, "GPU offload was required"),
     (REPORT.replace("host_threads 4", "host_threads 1"), 0, "unexpected host_threads"),
     (REPORT.replace("0 0 0", "0 1 3"), 0, "contradictory stale counts"),
+    (REPORT.replace("0 0 0", "1 4097 2"), 1, "contradictory stale counts"),
     (REPORT.replace("PASS", "FAIL"), 1, "observations require PASS and exit 0"),
     (REPORT + "XNET_TASK_PROBE ordered PASS\n", 0, "duplicate"),
 ])
@@ -42,3 +44,17 @@ def test_invalid_result(report, status, message):
     run = SimpleNamespace(stdout=report, returncode=status)
     with pytest.raises(ValueError, match=message):
         probe_result(run, "queue", "team", ARGS)
+
+
+
+def test_runner_rejects_existing_outputs(tmp_path):
+    stale = tmp_path / "queue"
+    stale.mkdir()
+    (stale / "task_order_probe").touch()
+    script = Path(__file__).with_name("omp_tasks") / "run_task_order_checks.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--work-dir", str(tmp_path), "--fc", "true"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 2
+    assert "--work-dir must be new or empty" in result.stderr

@@ -148,7 +148,9 @@ Contains
     ! return code is the HIP null stream and is usable; a missing object or a failed query is not.
     Use, Intrinsic :: iso_fortran_env, Only: output_unit
     Use, Intrinsic :: iso_c_binding, Only: c_associated
-    Integer(omp_interop_kind), Intent(inout) :: iobj
+    ! Volatile: CCE 21.0.4 at -O2 inlines this routine and folds iobj to omp_interop_none after
+    ! the init directive, dropping the targetsync query (issue 305, job 6122111).
+    Integer(omp_interop_kind), Volatile, Intent(inout) :: iobj
     Type(c_ptr), Intent(out) :: ts
     Logical, Intent(in) :: report
     Integer(probe_rc_kind) :: rc, rc_fr
@@ -196,7 +198,7 @@ Program interop_probe
   Real(dp), Target :: x(n), y(n), z(n), sink(n)
   Real(dp), Allocatable, Target :: a(:,:), b(:,:), c(:,:)
   Integer :: q = 1 ! Dependence locator, as gpu_queue in XNet
-  Integer(omp_interop_kind) :: iobj
+  Integer(omp_interop_kind), Volatile :: iobj ! See init_interop
 
   Character(len=32) :: form, stream_kind, argument
   Integer :: delay, ngen, nd, istat, g, i, k, nbad, dev

@@ -149,7 +149,7 @@ Contains
     ! Reader, allocation, EOS and solver failures can still terminate.
     !-----------------------------------------------------------------------------------------------
     Use reaction_data, Only: network_data_initialize, network_data_finalize
-    Use xnet_controls, Only: controls_initialize, controls_finalize
+    Use xnet_controls, Only: controls_initialize, controls_finalize, gpu_queue
     Use xnet_evolve, Only: evolve_initialize
     Use xnet_gpu, Only: gpu_initialize, gpu_finalize, mydevice
     Use xnet_output, Only: map_output_nuc

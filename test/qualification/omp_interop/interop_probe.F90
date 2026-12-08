@@ -122,6 +122,25 @@ Module interop_probe_api
     End Function hipblasDgemm
   End Interface
 
+#if defined(PROBE_C_SHIM)
+  ! interop_shim.c issues the interop directives for compilers whose Fortran front end cannot.
+  Interface
+    Subroutine probe_interop_init(obj) Bind(C, name='probe_interop_init')
+      Import :: c_intptr_t
+      Integer(c_intptr_t) :: obj
+    End Subroutine probe_interop_init
+    Subroutine probe_interop_use(obj, q) Bind(C, name='probe_interop_use')
+      Import :: c_intptr_t, c_int
+      Integer(c_intptr_t), Value :: obj
+      Integer(c_int) :: q
+    End Subroutine probe_interop_use
+    Subroutine probe_interop_destroy(obj) Bind(C, name='probe_interop_destroy')
+      Import :: c_intptr_t
+      Integer(c_intptr_t) :: obj
+    End Subroutine probe_interop_destroy
+  End Interface
+#endif
+
 Contains
 
   Subroutine check(status, label)
@@ -157,7 +176,11 @@ Contains
     Integer(c_intptr_t) :: fr_id
     Logical :: available
 
+#if defined(PROBE_C_SHIM)
+    Call probe_interop_init(iobj)
+#else
     !$omp interop init(PROBE_INIT_PREFER, targetsync: iobj)
+#endif
     available = ( iobj /= omp_interop_none )
     ts = c_null_ptr
     rc = -1
@@ -299,7 +322,11 @@ Program interop_probe
 
     ! A per-call object from the previous generation is destroyed after that generation's join.
     If ( per_call .and. iobj /= omp_interop_none ) Then
+#if defined(PROBE_C_SHIM)
+      Call probe_interop_destroy(iobj)
+#else
       !$omp interop destroy(iobj)
+#endif
       iobj = omp_interop_none
     EndIf
 
@@ -320,9 +347,17 @@ Program interop_probe
 
     ! 2. Handoff into the library stream.
     If ( .not. bridge ) Then
+#if defined(PROBE_PLAIN_TASKWAIT)
+      !$omp taskwait
+#else
       !$omp taskwait depend(inout:q)
+#endif
     ElseIf ( hand_in ) Then
+#if defined(PROBE_C_SHIM)
+      Call probe_interop_use(iobj, q)
+#else
       !$omp interop use(iobj) depend(inout:q) nowait
+#endif
       Call check(hipEventRecord(e_in, ts), 'hipEventRecord(in)')
       Call check(hipStreamWaitEvent(ls, e_in, 0), 'hipStreamWaitEvent(in)')
     EndIf
@@ -338,7 +373,11 @@ Program interop_probe
     ElseIf ( hand_out ) Then
       Call check(hipEventRecord(e_out, ls), 'hipEventRecord(out)')
       Call check(hipStreamWaitEvent(ts, e_out, 0), 'hipStreamWaitEvent(out)')
+#if defined(PROBE_C_SHIM)
+      Call probe_interop_use(iobj, q)
+#else
       !$omp interop use(iobj) depend(inout:q) nowait
+#endif
     EndIf
 
     ! 5. Consumer: z = y.
@@ -351,7 +390,11 @@ Program interop_probe
 
     ! 6. Join and read the result. The controls may leave library work outstanding, so the
     ! library stream is synchronized too before the next generation reuses the arrays.
+#if defined(PROBE_PLAIN_TASKWAIT)
+    !$omp taskwait
+#else
     !$omp taskwait depend(inout:q)
+#endif
     Call check(hipStreamSynchronize(ls), 'hipStreamSynchronize(join)')
     !$omp target update from(z) depend(inout:q)
     t2 = omp_get_wtime()
@@ -372,7 +415,11 @@ Program interop_probe
   EndDo
 
   If ( iobj /= omp_interop_none ) Then
+#if defined(PROBE_C_SHIM)
+    Call probe_interop_destroy(iobj)
+#else
     !$omp interop destroy(iobj)
+#endif
   EndIf
   !$omp target update from(sink)
   !$omp target exit data map(delete:x,y,z,sink,a,b,c)

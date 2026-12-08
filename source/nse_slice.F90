@@ -40,7 +40,7 @@ Program nse_slice
   nproc = parallel_nprocs()
 
   ! Read user-defined controls
-  Call read_controls(data_dir,allow_missing_history=.true.)
+  Call read_controls(data_dir,nse_from_stdin=.true.)
 
   ! Open diagnositic output file
   If ( idiag >= 0 ) Then

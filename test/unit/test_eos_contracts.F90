@@ -315,13 +315,18 @@ Contains
   Subroutine test_coulomb_control(error)
     Use actual_eos_module, Only: actual_eos, actual_eos_cv, actual_eos_eta, actual_eos_finalize, actual_eos_init
     Use eos_type_module, Only: eos_input_rt, eos_t
+    Use xnet_controls, Only: icoulomb
+    Use xnet_eos, Only: eos_finalize, eos_initialize
     Implicit None
 
     Type(error_type), Allocatable, Intent(out) :: error
-    Integer, Parameter :: ncases = 5
+    Integer, Parameter :: ncases = 7
     Real(dp), Parameter :: cutoff_density = 1.7782794100389228e-3_dp
-    Real(dp), Parameter :: temp(ncases) = [1.0e9_dp, 1.0e6_dp, 1.0e4_dp, 1.0e3_dp, 1.2e4_dp]
-    Real(dp), Parameter :: rho(ncases) = [1.0e6_dp, 1.0e5_dp, cutoff_density, cutoff_density, cutoff_density]
+    ! The last two states reproduce floating-point sensitivity at the energy cutoff and at Gamma=1.
+    Real(dp), Parameter :: temp(ncases) = [1.0e9_dp, 1.0e6_dp, 1.0e4_dp, 1.0e3_dp, 1.2e4_dp, &
+      & 1.443085141062312687e4_dp, 6.18915803973445145e3_dp]
+    Real(dp), Parameter :: rho(ncases) = [1.0e6_dp, 1.0e5_dp, cutoff_density, cutoff_density, cutoff_density, &
+      & 3.388441561392025597e-3_dp, 1.25892541179416611e-6_dp]
     Real(dp), Parameter :: abar = 4.0_dp, zbar = 2.0_dp, ye = zbar/abar
     Real(dp) :: cv(2,ncases), eta(2,ncases), detadt(2,ncases)
     Real(dp) :: coulomb(3), on(3), off(3), expected(3), corrected(3), gamma
@@ -330,11 +335,12 @@ Contains
     Integer :: mode, i, j
 
     ! The fixture has already initialized the default provider. Check that
-    ! explicit disable and subsequent no-argument initialization both take effect.
+    ! the provider reads the disabled mode and no-argument EOS initialization restores the default.
     Do mode = 1, 2
       If ( mode == 2 ) Then
-        Call actual_eos_finalize
-        Call actual_eos_init(.False.)
+        Call eos_finalize
+        icoulomb = -1
+        Call eos_initialize
       EndIf
       Do i = 1, ncases
         state(mode,i)%T = temp(i)
@@ -347,10 +353,13 @@ Contains
         Call actual_eos_eta(temp(i),rho(i),ye,eta(mode,i),detadt(mode,i))
       EndDo
     EndDo
-    Call actual_eos_finalize
+    Call eos_finalize
     Call actual_eos_init()
     restored = state(2,1)
     Call actual_eos(eos_input_rt,restored)
+    Call actual_eos_finalize
+    icoulomb = 1
+    Call eos_initialize
     Call check(error,restored%cv == state(1,1)%cv,'no-argument initialization restores Coulomb')
     If ( allocated(error) ) Return
 
@@ -366,6 +375,7 @@ Contains
         Call check_close(error,cv(mode,i),state(mode,i)%cv)
         If ( allocated(error) ) Return
       EndDo
+      If ( i >= 6 ) Cycle
 
       ! Use the analytic Coulomb terms to identify each cutoff independently
       ! and check that switching off removes the whole correction.

@@ -248,7 +248,8 @@ contains
                     pcoul,dpcouldd,dpcouldt,dpcoulda,dpcouldz, &
                     scoul,dscouldd,dscouldt,dscoulda,dscouldz
 
-        real(dp) :: p_temp, e_temp
+        real(dp) :: p_temp, e_temp, coulomb_cv
+        logical :: include_coulomb
         real(dp) :: smallt, smalld
 
         call eos_get_small_temp(smallt)
@@ -702,14 +703,11 @@ contains
 
            !..coulomb section:
            !..initialize
-           pcoul    = 0.0_dp
            dpcouldd = 0.0_dp
            dpcouldt = 0.0_dp
            dpcoulda = 0.0_dp
            dpcouldz = 0.0_dp
-           ecoul    = 0.0_dp
            decouldd = 0.0_dp
-           decouldt = 0.0_dp
            decoulda = 0.0_dp
            decouldz = 0.0_dp
            scoul    = 0.0_dp
@@ -718,7 +716,14 @@ contains
            dscoulda = 0.0_dp
            dscouldz = 0.0_dp
 
-           if ( do_coulomb ) then
+           include_coulomb = .false.
+           if (do_coulomb) then
+              ! Use the same computed coupling, corrected totals and cv as the pruned EOS.
+              ! Re-evaluating them here can round across a branch or the cutoff.
+              call actual_eos_cv(temp,den,abar,zbar,ye,coulomb_cv,plasg,p_temp,e_temp)
+              include_coulomb = .not. coulomb_cutoff(p_temp,e_temp)
+           end if
+           if (include_coulomb) then
               !..uniform background corrections only, from Yakovlev & Shalybkov (1989)
               !..lami is the average ion separation, plasg is the plasma coupling parameter
               z        = forth * pi
@@ -732,7 +737,6 @@ contains
               lamidd   = z * dsdd/s
               lamida   = z * dsda/s
 
-              plasg    = zbar*zbar*esqu*ktinv*inv_lami
               z        = -plasg * inv_lami
               plasgdd  = z * lamidd
               plasgda  = z * lamida
@@ -744,7 +748,6 @@ contains
                  x        = plasg**(0.25_dp)
                  y        = avo_eos * ytot1 * kerg
                  ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
-                 pcoul    = onethird * den * ecoul
                  scoul    = -y * (3.0_dp*b1*x - 5.0_dp*c1/x &
                       + d1 * (log(plasg) - 1.0_dp) - e1)
 
@@ -782,7 +785,6 @@ contains
 
                  s        = 3.0_dp/den
                  decouldd = s * dpcouldd - ecoul/den
-                 decouldt = s * dpcouldt
                  decoulda = s * dpcoulda
                  decouldz = s * dpcouldz
 
@@ -794,39 +796,23 @@ contains
                  dscouldz = s * plasgdz
               end if
 
-              p_temp = prad + pion + pele + pcoul
-              e_temp = erad + eion + eele + ecoul
-
-              if (coulomb_cutoff(p_temp,e_temp)) then
-
-                 pcoul    = 0.0_dp
-                 dpcouldd = 0.0_dp
-                 dpcouldt = 0.0_dp
-                 dpcoulda = 0.0_dp
-                 dpcouldz = 0.0_dp
-                 ecoul    = 0.0_dp
-                 decouldd = 0.0_dp
-                 decouldt = 0.0_dp
-                 decoulda = 0.0_dp
-                 decouldz = 0.0_dp
-                 scoul    = 0.0_dp
-                 dscouldd = 0.0_dp
-                 dscouldt = 0.0_dp
-                 dscoulda = 0.0_dp
-                 dscouldz = 0.0_dp
-
-              end if
            end if
 
            !..sum all the components
-           pres    = prad + pion + pele + pcoul
-           ener    = erad + eion + eele + ecoul
+           if (include_coulomb) then
+              pres = p_temp
+              ener = e_temp
+           else
+              pres = prad + pion + pele
+              ener = erad + eion + eele
+           end if
            entr    = srad + sion + sele + scoul
 
            dpresdd = dpraddd + dpiondd + dpepdd + dpcouldd
            dpresdt = dpraddt + dpiondt + dpepdt + dpcouldt
            denerdd = deraddd + deiondd + deepdd + decouldd
-           denerdt = deraddt + deiondt + deepdt + decouldt
+           denerdt = deraddt + deiondt + deepdt
+           if (do_coulomb) denerdt = coulomb_cv
 
            dentrdd = dsraddd + dsiondd + dsepdd + dscouldd
            dentrdt = dsraddt + dsiondt + dsepdt + dscouldt
@@ -1265,9 +1251,11 @@ contains
     end subroutine actual_eos_eta
 
 
-    subroutine actual_eos_cv(temp,den,abar,zbar,ye,cv)
+    subroutine actual_eos_cv(temp,den,abar,zbar,ye,cv,coupling,corrected_pressure,corrected_energy)
 
         ! Calculate the specific heat at constant volume used for self-heating.
+        ! The full EOS also uses the coupling and corrected totals to select
+        ! its Coulomb branch and cutoff. Those outputs are zero with Coulomb off.
 
         implicit none
 
@@ -1276,6 +1264,7 @@ contains
         !..input arguments
         real(dp),     intent(in ) :: temp,den,abar,zbar,ye
         real(dp),     intent(out) :: cv
+        real(dp), optional, intent(out) :: coupling, corrected_pressure, corrected_energy
 
         !..declare local variables
         real(dp) :: x,y,z,deni,tempi,xni, &
@@ -1411,6 +1400,9 @@ contains
         deepdt  = temp * dsepdt
 
         decouldt = 0.0_dp
+        plasg = 0.0_dp
+        p_temp = 0.0_dp
+        e_temp = 0.0_dp
         if (do_coulomb) then
           ! Pressure and internal energy are needed for the same cutoff as in actual_eos.
           dsi0d =   dpsi0(xd)*ddi_sav(iat)
@@ -1488,6 +1480,9 @@ contains
 
         !..the specific heat at constant volume (c&g 9.92)
         cv = deraddt + deiondt + deepdt + decouldt
+        if (present(coupling)) coupling = plasg
+        if (present(corrected_pressure)) corrected_pressure = p_temp
+        if (present(corrected_energy)) corrected_energy = e_temp
 
     end subroutine actual_eos_cv
 

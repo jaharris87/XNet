@@ -39,6 +39,7 @@ Contains
 
     ! Local variables
     Real(dp), Parameter :: changeth = 0.1
+    Integer, Parameter :: max_therm_reductions = 10
     Real(dp) :: changest, yfloor
     Real(dp) :: rtau_y(ny), changey, tdel_dy(nzbatchmx)
     Real(dp) :: rtau_t9, changet9, tdel_dt9(nzbatchmx)
@@ -236,7 +237,7 @@ Contains
           ! or fraction temperature change is larger than 0.1*changeth (1% by default)
           dtherm(izb) = 0.0
           !XDIR XLOOP_SERIAL(1)
-          Do i = 1, 10
+          Do i = 1, max_therm_reductions
             Call t9rhofind(kstep,tt(izb),ntt(izb),t9t(izb),rhot(izb), &
               & nh(izb),th(:,izb),t9h(:,izb),rhoh(:,izb))
             If ( t9(izb) > 0.0 ) Then
@@ -255,21 +256,27 @@ Contains
           EndDo
         EndIf
       EndDo
+      !XDIR XUPDATE XWAIT(gpu_queue) &
+      !XDIR XHOST(dtherm)
       If ( idiag >= 2 ) Then
         !XDIR XUPDATE XWAIT(gpu_queue) &
-        !XDIR XHOST(dtherm,tdel,t9t,rhot)
-        Do izb = 1, nzbatchmx
-          If ( mask(izb) .and. nh(izb) > 1 ) Then
-            izone = szbatch + izb - 1
-            If ( dtherm(izb) >= changeth ) Then
-              Write(lun_diag,"(a,i2,a,i5,3es24.16)") &
-                & 'Error in Thermo variations after ',i,' reductions',izone,tdel(izb),t9t(izb),rhot(izb)
-              Call xnet_terminate('Error in Thermo variations')
-            EndIf
+        !XDIR XHOST(tdel)
+      EndIf
+      Do izb = 1, nzbatchmx
+        If ( mask(izb) .and. nh(izb) > 1 ) Then
+          izone = szbatch + izb - 1
+          If ( dtherm(izb) >= changeth ) Then
+            !XDIR XUPDATE XWAIT(gpu_queue) &
+            !XDIR XHOST(tdel,t9t,rhot)
+            Write(lun_diag,"(a,i2,a,i5,3es24.16)") &
+              & 'Error in Thermo variations after ',max_therm_reductions,' reductions',izone,tdel(izb),t9t(izb),rhot(izb)
+            Call xnet_terminate('Error in Thermo variations')
+          EndIf
+          If ( idiag >= 2 ) Then
             Write(lun_diag,"(a5,2i5,2es23.15)") 'T9del',kstep,izone,tdel(izb),dtherm(izb)
           EndIf
-        EndDo
-      EndIf
+        EndIf
+      EndDo
     EndIf
 
     !XDIR XEXIT_DATA XASYNC(gpu_queue) &

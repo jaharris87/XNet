@@ -76,9 +76,12 @@ Build products are isolated under a caller-readable directory such as
 `build/GNU-OPT` or a directory selected with `BUILD_NAME` or `BUILD_DIR`,
 including distinct object and module directories. Major public selectors are
 part of the automatic name; incompatible reuse is still rejected when other
-recorded settings change. Different build directories may run concurrently,
-but run only one top-level Make invocation per directory and do not clean it
-while it is in use.
+recorded settings change. Run only one top-level Make invocation per build
+directory and do not clean it while it is in use. Different build directories
+generally allow concurrent builds. For Cray Fortran OpenMP offload, run builds
+sequentially within one source checkout or use separate source checkouts and
+build directories. Cray Fortran writes accelerator intermediates in the
+working directory.
 
 The legacy test commands provide useful run recipes and comparisons with
 unreliable pass/fail behavior. Treat the wrapper's exit status as wrapper

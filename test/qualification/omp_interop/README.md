@@ -153,8 +153,9 @@ procedure.
 
 ## Results
 
-Both GPU runs below used an earlier version of the probe, in which the
-controls also dropped the HIP event calls (see the CCE notes). Raw output is in
+Jobs 6122123 and 6122348 used an earlier version of the probe, in which the
+controls also dropped the HIP event calls (see the CCE notes); job 6130884 used
+the current probe. Raw output is in
 `$MEMBERWORK/ast137/xnet-305/runs/<job>` on Frontier, a scratch area that is
 purged; the SHA-256 values below identify the source and executables.
 
@@ -183,8 +184,8 @@ times are sums over generations 2 to 10.
   controls do. In this version the controls dropped the HIP events as well as
   the `interop use`, so the run does not show which of the two ordered the
   work. With a null `targetsync`, the event calls alone may order it through
-  the null stream. The current controls separate the two; they have not been
-  run on a GPU.
+  the null stream. Job 6130884 below, with the current controls, shows that
+  they do.
 - The host waits: `bridge` submits as slowly as `sync`. With `bridge_no_out`
   the host submits about 0.03 s per generation before the results are ready,
   which is the library time. So the wait is in the out-handoff (the event
@@ -192,6 +193,39 @@ times are sums over generations 2 to 10.
   until the queue reaches that point. This holds whichever of the two orders
   the work, so `NO_OVERLAP` stands.
 - `bridge_per_call` is also ordered and also waits.
+
+### CCE 21.0.4 with ROCm 7.0.2, current probe (Frontier, 2026-12-09)
+
+Job 6130884, frontier10246, same modules, launcher and environment as job
+6122123. Probe source as at commit 008baea (`interop_probe.F90` SHA-256
+`79d6f991...`), runner `91fed185...`, executable `2b0d686d...`. Ten
+generations, `dgemm_n=8192`; times are sums over generations 2 to 10.
+
+| delay | stream | `sync` enqueue / join (s) | `bridge` | `bridge_no_in` | `bridge_no_out` | `bridge_per_call` | stale, every form | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2,000,000 | blocking | 1.595 / 1.596 | 1.595 / 1.596 | 1.596 / 1.596 | 1.340 / 1.596 | 1.596 / 1.596 | 0 | `INCONCLUSIVE` |
+| 2,000,000 | nonblocking | 1.595 / 1.596 | 1.596 / 1.596 | 1.595 / 1.595 | 1.339 / 1.596 | 1.595 / 1.595 | 0 | `INCONCLUSIVE` |
+| 4,000,000 | blocking | 2.933 / 2.934 | 2.933 / 2.934 | 2.935 / 2.935 | 2.677 / 2.934 | 2.934 / 2.934 | 0 | `INCONCLUSIVE` |
+| 4,000,000 | nonblocking | 2.933 / 2.933 | 2.934 / 2.934 | 2.934 / 2.934 | 2.678 / 2.934 | 2.934 / 2.935 | 0 | `INCONCLUSIVE` |
+
+- With the `interop use` removed and the HIP events kept, neither control
+  returns a stale generation, on either stream kind. The HIP event calls on
+  the null `targetsync` stream order the work by themselves; the run gives no
+  evidence that `interop use` adds ordering.
+- A `CRAY_ACC_DEBUG=3` trace of `bridge` (3 generations, `delay=200000`,
+  `dgemm_n=1024`) shows each `interop use ... depend(inout:q) nowait` as two
+  runtime joins, from the stream holding the `q` dependence to the null stream
+  and back (`Join ... stream 0xaed7b0 to stream (nil)`). The trace shows no
+  host wait there.
+- The host still waits: `bridge` and `bridge_no_in` submit as slowly as
+  `sync`, and `bridge_no_out` submits about 0.03 s per generation sooner, as
+  in job 6122123. Whether that wait comes from CCE's join or from HIP's
+  null-stream handling was not investigated.
+- For XNet this means an interop handoff on CCE 21.0.4 is not asynchronous and
+  routes every handoff through the HIP null stream. Each XNet thread has its
+  own blocking HIP stream, so null-stream work would also order the threads'
+  library calls against each other; this probe runs one thread and does not
+  measure that.
 
 ### amdflang (Frontier, compile only, 2026-12-08)
 

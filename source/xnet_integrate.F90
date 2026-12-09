@@ -277,6 +277,7 @@ Contains
               If ( dtherm(izb) >= changeth ) Then
                 Write(lun_diag,"(a,i2,a,i5,3es24.16)") &
                   & 'Error in Thermo variations after ',max_therm_reductions,' reductions',izone,tdel(izb),t9t(izb),rhot(izb)
+                Flush(lun_diag)
                 Call xnet_terminate('Error in Thermo variations')
               EndIf
             EndIf

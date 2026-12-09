@@ -14,6 +14,14 @@ module actual_eos_module
     logical, allocatable :: do_coulomb
     logical, allocatable :: input_is_constant
 
+    type :: full_eos_terms
+        integer :: iat, jat
+        real(dp) :: xt, xd
+        real(dp) :: free, df_d, df_t, df_tt, df_dt
+        real(dp) :: pressure, energy, coupling
+        logical :: include_coulomb
+    end type full_eos_terms
+
     !..for the tables, in general
     integer, parameter, private :: imax = 541, jmax = 201
     integer, allocatable :: itmax, jtmax
@@ -220,7 +228,7 @@ contains
         real(dp) :: v1, v2, dv1dt, dv1dr, dv2dt,dv2dr, delr, error1, error2, told, rold, tnew, rnew, v1i, v2i
 
         real(dp) :: x,y,z,zz,zzi,deni,tempi,xni,dxnidd,dxnida, &
-                    dpepdt,dpepdd,deepdt,deepdd,dsepdd,dsepdt, &
+                    dpepdt,dpepdd,deepdd,dsepdd,dsepdt, &
                     dpraddd,dpraddt,deraddd,deraddt,dpiondd,dpiondt, &
                     deiondd,deiondt,dsraddd,dsraddt,dsiondd,dsiondt, &
                     dse,dpe,dsp,kt,ktinv,prad,erad,srad,pion,eion, &
@@ -234,12 +242,11 @@ contains
         !..for the interpolations
         integer :: iat,jat
         real(dp) :: free,df_d,df_t,df_tt,df_dt
-        real(dp) :: xt,xd,mxt,mxd,fi(36), &
+        real(dp) :: xt,xd,mxt,mxd,fi(16), &
                     si0t,si1t,si2t,si0mt,si1mt,si2mt, &
                     si0d,si1d,si2d,si0md,si1md,si2md, &
                     dsi0t,dsi1t,dsi2t,dsi0mt,dsi1mt,dsi2mt, &
-                    dsi0d,dsi1d,dsi2d,dsi0md,dsi1md,dsi2md, &
-                    ddsi0t,ddsi1t,ddsi2t,ddsi0mt,ddsi1mt,ddsi2mt
+                    dsi0d,dsi1d,dsi2d,dsi0md,dsi1md,dsi2md
 
         !..for the coulomb corrections
         real(dp) :: dsdd,dsda,lami,inv_lami,lamida,lamidd,     &
@@ -248,8 +255,7 @@ contains
                     pcoul,dpcouldd,dpcouldt,dpcoulda,dpcouldz, &
                     scoul,dscouldd,dscouldt,dscoulda,dscouldz
 
-        real(dp) :: p_temp, e_temp, coulomb_cv
-        logical :: include_coulomb
+        type(full_eos_terms) :: terms
         real(dp) :: smallt, smalld
 
         call eos_get_small_temp(smallt)
@@ -425,137 +431,19 @@ contains
            !..enter the table with ye*den
            din = ye*den
 
-           !..hash locate this temperature and density
-           jat = int((log10(temp) - tlo)*tstpi) + 1
-           jat = max(1,min(jat,jtmax-1))
-           iat = int((log10(din) - dlo)*dstpi) + 1
-           iat = max(1,min(iat,itmax-1))
-
-           !..access the table locations only once
-           fi(1)  = f(iat,jat)
-           fi(2)  = f(iat+1,jat)
-           fi(3)  = f(iat,jat+1)
-           fi(4)  = f(iat+1,jat+1)
-           fi(5)  = ft(iat,jat)
-           fi(6)  = ft(iat+1,jat)
-           fi(7)  = ft(iat,jat+1)
-           fi(8)  = ft(iat+1,jat+1)
-           fi(9)  = ftt(iat,jat)
-           fi(10) = ftt(iat+1,jat)
-           fi(11) = ftt(iat,jat+1)
-           fi(12) = ftt(iat+1,jat+1)
-           fi(13) = fd(iat,jat)
-           fi(14) = fd(iat+1,jat)
-           fi(15) = fd(iat,jat+1)
-           fi(16) = fd(iat+1,jat+1)
-           fi(17) = fdd(iat,jat)
-           fi(18) = fdd(iat+1,jat)
-           fi(19) = fdd(iat,jat+1)
-           fi(20) = fdd(iat+1,jat+1)
-           fi(21) = fdt(iat,jat)
-           fi(22) = fdt(iat+1,jat)
-           fi(23) = fdt(iat,jat+1)
-           fi(24) = fdt(iat+1,jat+1)
-           fi(25) = fddt(iat,jat)
-           fi(26) = fddt(iat+1,jat)
-           fi(27) = fddt(iat,jat+1)
-           fi(28) = fddt(iat+1,jat+1)
-           fi(29) = fdtt(iat,jat)
-           fi(30) = fdtt(iat+1,jat)
-           fi(31) = fdtt(iat,jat+1)
-           fi(32) = fdtt(iat+1,jat+1)
-           fi(33) = fddtt(iat,jat)
-           fi(34) = fddtt(iat+1,jat)
-           fi(35) = fddtt(iat,jat+1)
-           fi(36) = fddtt(iat+1,jat+1)
-
-           !..various differences
-           xt  = max( (temp - t(jat))*dti_sav(jat), 0.0_dp)
-           xd  = max( (din - d(iat))*ddi_sav(iat), 0.0_dp)
+           ! Compute the free energy and Coulomb decision together with cv.
+           call evaluate_cv(temp,den,abar,zbar,ye,cv,terms)
+           iat = terms%iat
+           jat = terms%jat
+           xt = terms%xt
+           xd = terms%xd
            mxt = 1.0_dp - xt
            mxd = 1.0_dp - xd
-
-           !..the six density and six temperature basis functions
-           si0t =   psi0(xt)
-           si1t =   psi1(xt)*dt_sav(jat)
-           si2t =   psi2(xt)*dt2_sav(jat)
-
-           si0mt =  psi0(mxt)
-           si1mt = -psi1(mxt)*dt_sav(jat)
-           si2mt =  psi2(mxt)*dt2_sav(jat)
-
-           si0d =   psi0(xd)
-           si1d =   psi1(xd)*dd_sav(iat)
-           si2d =   psi2(xd)*dd2_sav(iat)
-
-           si0md =  psi0(mxd)
-           si1md = -psi1(mxd)*dd_sav(iat)
-           si2md =  psi2(mxd)*dd2_sav(iat)
-
-           !..derivatives of the weight functions
-           dsi0t =   dpsi0(xt)*dti_sav(jat)
-           dsi1t =   dpsi1(xt)
-           dsi2t =   dpsi2(xt)*dt_sav(jat)
-
-           dsi0mt = -dpsi0(mxt)*dti_sav(jat)
-           dsi1mt =  dpsi1(mxt)
-           dsi2mt = -dpsi2(mxt)*dt_sav(jat)
-
-           dsi0d =   dpsi0(xd)*ddi_sav(iat)
-           dsi1d =   dpsi1(xd)
-           dsi2d =   dpsi2(xd)*dd_sav(iat)
-
-           dsi0md = -dpsi0(mxd)*ddi_sav(iat)
-           dsi1md =  dpsi1(mxd)
-           dsi2md = -dpsi2(mxd)*dd_sav(iat)
-
-           !..second derivatives of the weight functions
-           ddsi0t =   ddpsi0(xt)*dt2i_sav(jat)
-           ddsi1t =   ddpsi1(xt)*dti_sav(jat)
-           ddsi2t =   ddpsi2(xt)
-
-           ddsi0mt =  ddpsi0(mxt)*dt2i_sav(jat)
-           ddsi1mt = -ddpsi1(mxt)*dti_sav(jat)
-           ddsi2mt =  ddpsi2(mxt)
-
-           !     ddsi0d =   ddpsi0(xd)*dd2i_sav(iat)
-           !     ddsi1d =   ddpsi1(xd)*ddi_sav(iat)
-           !     ddsi2d =   ddpsi2(xd)
-
-           !     ddsi0md =  ddpsi0(mxd)*dd2i_sav(iat)
-           !     ddsi1md = -ddpsi1(mxd)*ddi_sav(iat)
-           !     ddsi2md =  ddpsi2(mxd)
-
-
-           !..the free energy
-           free  = h5( fi, &
-                si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-                si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-           !..derivative with respect to density
-           df_d  = h5( fi, &
-                si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-                dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
-
-           !..derivative with respect to temperature
-           df_t = h5( fi, &
-                dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
-                si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-           !..derivative with respect to density**2
-           !     df_dd = h5( &
-           !               si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-           !               ddsi0d, ddsi1d, ddsi2d, ddsi0md, ddsi1md, ddsi2md)
-
-           !..derivative with respect to temperature**2
-           df_tt = h5( fi, &
-                ddsi0t, ddsi1t, ddsi2t, ddsi0mt, ddsi1mt, ddsi2mt, &
-                si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-           !..derivative with respect to temperature and density
-           df_dt = h5( fi, &
-                dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
-                dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
+           free = terms%free
+           df_d = terms%df_d
+           df_t = terms%df_t
+           df_tt = terms%df_tt
+           df_dt = terms%df_dt
 
            !..now get the pressure derivative with density, chemical potential, and
            !..electron positron number densities
@@ -698,7 +586,6 @@ contains
            dsepdd  = -df_dt * x
 
            eele    = ye*free + temp * sele
-           deepdt  = temp * dsepdt
            deepdd  = x * df_d + temp * dsepdd
 
            !..coulomb section:
@@ -716,14 +603,8 @@ contains
            dscoulda = 0.0_dp
            dscouldz = 0.0_dp
 
-           include_coulomb = .false.
-           if (do_coulomb) then
-              ! Use the same computed coupling, corrected totals and cv as the pruned EOS.
-              ! Re-evaluating them here can round across a branch or the cutoff.
-              call evaluate_cv(temp,den,abar,zbar,ye,coulomb_cv,plasg,p_temp,e_temp)
-              include_coulomb = .not. coulomb_cutoff(p_temp,e_temp)
-           end if
-           if (include_coulomb) then
+           if (terms%include_coulomb) then
+              plasg = terms%coupling
               !..uniform background corrections only, from Yakovlev & Shalybkov (1989)
               !..lami is the average ion separation, plasg is the plasma coupling parameter
               z        = forth * pi
@@ -799,20 +680,14 @@ contains
            end if
 
            !..sum all the components
-           if (include_coulomb) then
-              pres = p_temp
-              ener = e_temp
-           else
-              pres = prad + pion + pele
-              ener = erad + eion + eele
-           end if
+           pres    = terms%pressure
+           ener    = terms%energy
            entr    = srad + sion + sele + scoul
 
            dpresdd = dpraddd + dpiondd + dpepdd + dpcouldd
            dpresdt = dpraddt + dpiondt + dpepdt + dpcouldt
            denerdd = deraddd + deiondd + deepdd + decouldd
-           denerdt = deraddt + deiondt + deepdt
-           if (do_coulomb) denerdt = coulomb_cv
+           denerdt = cv
 
            dentrdd = dsraddd + dsiondd + dsepdd + dscouldd
            dentrdt = dsraddt + dsiondt + dsepdt + dscouldt
@@ -828,7 +703,6 @@ contains
            zzi   = den/pres
            chit  = temp/pres * dpresdt
            chid  = dpresdd*zzi
-           cv    = denerdt
            x     = zz * chit/(temp * cv)
            gam3  = x + 1.0_dp
            gam1  = chit*x + chid
@@ -1261,11 +1135,10 @@ contains
     end subroutine actual_eos_cv
 
 
-    subroutine evaluate_cv(temp,den,abar,zbar,ye,cv,coupling,corrected_pressure,corrected_energy)
+    subroutine evaluate_cv(temp,den,abar,zbar,ye,cv,terms)
 
-        ! Calculate the specific heat at constant volume used for self-heating.
-        ! The full EOS also uses the coupling and corrected totals to select
-        ! its Coulomb branch and cutoff. Those outputs are zero with Coulomb off.
+        ! Calculate the constant-volume heat capacity for both EOS entry points.
+        ! The full EOS also uses these interpolations and the same Coulomb decision.
 
         implicit none
 
@@ -1274,7 +1147,7 @@ contains
         !..input arguments
         real(dp),     intent(in ) :: temp,den,abar,zbar,ye
         real(dp),     intent(out) :: cv
-        real(dp), optional, intent(out) :: coupling, corrected_pressure, corrected_energy
+        type(full_eos_terms), optional, intent(out) :: terms
 
         !..declare local variables
         real(dp) :: x,y,z,deni,tempi,xni, &
@@ -1304,6 +1177,7 @@ contains
                     pcoul,dpcouldt
 
         real(dp) :: p_temp, e_temp
+        logical :: include_coulomb
 
         ytot1 = 1.0_dp/abar
         din   = ye * den
@@ -1413,8 +1287,9 @@ contains
         plasg = 0.0_dp
         p_temp = 0.0_dp
         e_temp = 0.0_dp
-        if (do_coulomb) then
-          ! Pressure and internal energy are needed for the same cutoff as in actual_eos.
+        include_coulomb = .false.
+        if (present(terms) .or. do_coulomb) then
+          ! Pressure and internal energy are needed for the full EOS or the Coulomb cutoff.
           dsi0d =   dpsi0(xd)*ddi_sav(iat)
           dsi1d =   dpsi1(xd)
           dsi2d =   dpsi2(xd)*dd_sav(iat)
@@ -1444,6 +1319,9 @@ contains
           sele = -df_t * ye
           eele = ye*free + temp * sele
 
+        end if
+
+        if (do_coulomb) then
           !..uniform background corrections only, from Yakovlev & Shalybkov (1989)
           ! Reuse the inverse temperature in the coupling parameter and energy derivative.
           ktinv    = tempi/kerg
@@ -1485,14 +1363,34 @@ contains
           eion = 1.5_dp * pion/den
           p_temp = prad + pion + pele + pcoul
           e_temp = erad + eion + eele + ecoul
-          if (coulomb_cutoff(p_temp,e_temp)) decouldt = 0.0_dp
+          include_coulomb = .not. coulomb_cutoff(p_temp,e_temp)
+          if (.not. include_coulomb) decouldt = 0.0_dp
         end if
 
         !..the specific heat at constant volume (c&g 9.92)
         cv = deraddt + deiondt + deepdt + decouldt
-        if (present(coupling)) coupling = plasg
-        if (present(corrected_pressure)) corrected_pressure = p_temp
-        if (present(corrected_energy)) corrected_energy = e_temp
+        if (present(terms)) then
+          terms%iat = iat
+          terms%jat = jat
+          terms%xt = xt
+          terms%xd = xd
+          terms%free = free
+          terms%df_d = df_d
+          terms%df_t = df_t
+          terms%df_tt = df_tt
+          terms%df_dt = h5(fi, &
+             dsi0t, dsi1t, dsi2t, dsi0mt, dsi1mt, dsi2mt, &
+             dsi0d, dsi1d, dsi2d, dsi0md, dsi1md, dsi2md)
+          terms%coupling = plasg
+          terms%include_coulomb = include_coulomb
+          if (include_coulomb) then
+            terms%pressure = p_temp
+            terms%energy = e_temp
+          else
+            terms%pressure = prad + pion + pele
+            terms%energy = 3.0_dp * prad/den + 1.5_dp * pion/den + eele
+          end if
+        end if
 
     end subroutine evaluate_cv
 

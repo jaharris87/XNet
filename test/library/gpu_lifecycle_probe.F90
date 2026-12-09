@@ -77,7 +77,8 @@ Program gpu_lifecycle_probe
 
   Write(output_unit,'(a)') 'GPU_LIFECYCLE_PROBE on device '//Trim(scenario)
   Flush(output_unit)
-  Call LinearSolveBatched_GPU('N',n,1,matrix,dmatrix,n,ipiv,dipiv,rhs,drhs,n,info,1)
+  ! Pass array elements as the dense solver does. NVHPC can copy whole C_PTR arrays into unmapped temporaries.
+  Call LinearSolveBatched_GPU('N',n,1,matrix(1,1),dmatrix(1),n,ipiv(1),dipiv(1),rhs(1,1),drhs(1),n,info(1),1)
   If ( missing_info ) Error Stop 'GPU factor returned with info unmapped'
 
   Call stream_sync(stream,ierr)

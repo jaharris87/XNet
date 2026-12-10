@@ -36,12 +36,13 @@ neutrino reactions, and repairs NSE output. The release is tracked in
 
 ### Library and application changes
 
-- CPU and GPU libraries accept `MPI_MODE=ON`. The application owns MPI and
-  must call `xnet_initialize` and `xnet_finalize` collectively over
-  `MPI_COMM_WORLD` outside OpenMP parallel regions. Rank 0 checks, optionally
-  preprocesses, and reads the network and Starkiller EOS table, then broadcasts
-  the data. Replace any rank-zero-only XNet initialization with a call on every
-  rank. Burns and NSE queries remain rank-local. Each GPU rank selects its own
+- CPU and GPU libraries accept `MPI_MODE=ON`. Initialize MPI before
+  `xnet_initialize` and finalize MPI after `xnet_finalize`. Every rank in
+  `MPI_COMM_WORLD` calls XNet initialization and finalization together, outside
+  OpenMP parallel regions. Pass the same XNet controls on every rank except
+  `iprocess`, for which rank 0's value determines preprocessing. Rank 0 checks
+  and reads the network and Starkiller EOS table, then broadcasts the data.
+  Burns and NSE queries remain rank-local. Each GPU rank selects its own
   device, and a GPU setup failure is returned on all ranks. If GPU cleanup
   fails during finalization, only the affected rank retries that cleanup.
   `MPI_MODE=OFF` retains local initialization. [MPI builds](library-api.md#mpi-builds) ·
@@ -50,13 +51,19 @@ neutrino reactions, and repairs NSE output. The release is tracked in
   the EOS Coulomb contribution to the heat capacity used in self-heating.
   Positive values include the correction (default `1`). Zero or negative
   values omit it. This is independent of nuclear screening (`iscrn`). The
-  legacy `EOS=HELMHOLTZ` provider requires a positive setting. Application
-  `EOS=EXTERNAL` providers must apply the setting themselves. Rebuild
+  pruned Starkiller heat-capacity calculation now uses the full EOS cutoff.
+  It drops the Coulomb terms if including them would give nonpositive pressure
+  or energy. Self-heating near that cutoff can change even with the default
+  setting. The tested warm-state heat capacities and default self-heating
+  histories matched the baseline bit for bit. Legacy `EOS=HELMHOLTZ` requires
+  a positive setting. Application `EOS=EXTERNAL` providers must apply the
+  setting themselves to honor it. Rebuild
   applications against the updated `xnet_controls_t`. A replacement EOS at
   `STARKILLER_HELMHOLTZ_PATH` must accept the optional `include_coulomb`
   argument to `actual_eos_init`.
   [Library controls](library-api.md#controls-in-the-library) ·
-  [EOS Coulomb control #263](https://github.com/jaharris87/XNet/issues/263)
+  [EOS Coulomb control #263](https://github.com/jaharris87/XNet/issues/263) ·
+  [Starkiller comparisons](https://github.com/jaharris87/XNet/pull/315#issuecomment-7562269067)
 
 ### Scientific results and standalone compatibility
 

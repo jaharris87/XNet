@@ -203,7 +203,7 @@ and the library API.
 | `bin_file_base` | `'ts_'` | Binary history filename prefix. |
 | `ev_file_base` | `'ev_'` | ASCII history filename prefix. |
 | `nnucout` | `0` | Number of species in the ASCII history. |
-| `output_nuclei(i)` | none | Species names for the ASCII history. An unknown species stops initialization, even with `itsout=0`. |
+| `output_nuclei(i)` | none | Species names for the ASCII history. An unknown species among the first `nnucout` entries stops initialization, even with `itsout=0`. |
 
 Neither `idiag <= -2` nor `itsout = 0` silences every message: the network
 reader, preprocessor and EOS still print warnings and fatal errors.
